@@ -41,6 +41,25 @@ final class UserRepository
             return self::accountFromRow($row);
         }
 
+        // Also check if username matches with spaces converted to underscores or vice versa
+        if (str_contains($normalized, ' ')) {
+            $altUsername = str_replace(' ', '_', $normalized);
+            $stmt = $this->pdo->prepare('SELECT * FROM users WHERE LOWER(username) = :alt_u LIMIT 1');
+            $stmt->execute(['alt_u' => $altUsername]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (is_array($row)) {
+                return self::accountFromRow($row);
+            }
+        } elseif (str_contains($normalized, '_')) {
+            $altUsername = str_replace('_', ' ', $normalized);
+            $stmt = $this->pdo->prepare('SELECT * FROM users WHERE LOWER(username) = :alt_u LIMIT 1');
+            $stmt->execute(['alt_u' => $altUsername]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (is_array($row)) {
+                return self::accountFromRow($row);
+            }
+        }
+
         // 2. Full-name / display_name lookup: permitted only when there is exactly one matching account
         $nameStatement = $this->pdo->prepare(
             'SELECT * FROM users WHERE LOWER(display_name) = :identifier_name LIMIT 2'
@@ -55,6 +74,59 @@ final class UserRepository
 
         // 0 matches or ambiguous duplicate display names (>1 match)
         return null;
+    }
+
+    /**
+     * Find all candidate user accounts that could match a given identifier.
+     * Used by AuthenticationService to resolve ambiguous display names by password check.
+     *
+     * @return list<UserAccount>
+     */
+    public function findCandidatesByIdentifier(string $identifier): array
+    {
+        $normalized = self::normalizeIdentifier($identifier);
+        if ($normalized === '') {
+            return [];
+        }
+
+        $candidates = [];
+        $addedIds = [];
+
+        $single = $this->findByIdentifier($normalized);
+        if ($single !== null) {
+            $candidates[] = $single;
+            $addedIds[$single->id] = true;
+        }
+
+        // Check space/underscore username variations
+        $altUsername = str_contains($normalized, ' ')
+            ? str_replace(' ', '_', $normalized)
+            : (str_contains($normalized, '_') ? str_replace('_', ' ', $normalized) : null);
+
+        if ($altUsername !== null) {
+            $stmt = $this->pdo->prepare('SELECT * FROM users WHERE LOWER(username) = :alt_u LIMIT 5');
+            $stmt->execute(['alt_u' => $altUsername]);
+            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $acc = self::accountFromRow($row);
+                if (!isset($addedIds[$acc->id])) {
+                    $candidates[] = $acc;
+                    $addedIds[$acc->id] = true;
+                }
+            }
+        }
+
+        // Check display_name candidates (all matching accounts up to 10)
+        $nameStmt = $this->pdo->prepare('SELECT * FROM users WHERE LOWER(display_name) = :name LIMIT 10');
+        $nameStmt->execute(['name' => $normalized]);
+        while ($row = $nameStmt->fetch(PDO::FETCH_ASSOC)) {
+            $acc = self::accountFromRow($row);
+            if (!isset($addedIds[$acc->id])) {
+                $candidates[] = $acc;
+                $addedIds[$acc->id] = true;
+            }
+        }
+
+        return $candidates;
     }
 
     public function findById(int $id): ?UserAccount

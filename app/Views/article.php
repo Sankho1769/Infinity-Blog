@@ -131,7 +131,7 @@
           <?php endif; ?>
 
           <?php if (!empty($currentUser) && (int) $currentUser['id'] !== (int) ($post['author_id'] ?? 0)): ?>
-            <button type="button" class="btn btn-secondary btn-sm btn-pill btn-report-article" onclick="openReportPostModal()" title="Report this article to moderators" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.35);">
+            <button type="button" class="btn btn-secondary btn-sm btn-pill btn-report-article" onclick="openReportPostModal(<?= (int) $post['id'] ?>, '<?= htmlspecialchars(addslashes($post['title']), ENT_QUOTES, 'UTF-8') ?>')" title="Report this article to moderators" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.35);">
               <span aria-hidden="true">🚩</span> Report
             </button>
           <?php elseif (empty($currentUser)): ?>
@@ -331,7 +331,7 @@
         🔗 Share Article
       </button>
       <?php if (!empty($currentUser) && (int) $currentUser['id'] !== (int) ($post['author_id'] ?? 0)): ?>
-        <button type="button" class="btn btn-secondary btn-sm btn-pill" onclick="openReportPostModal()" title="Report inappropriate content" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.35);">
+        <button type="button" class="btn btn-secondary btn-sm btn-pill" onclick="openReportPostModal(<?= (int) $post['id'] ?>, '<?= htmlspecialchars(addslashes($post['title']), ENT_QUOTES, 'UTF-8') ?>')" title="Report inappropriate content" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.35);">
           🚩 Report Post
         </button>
       <?php elseif (empty($currentUser)): ?>
@@ -689,7 +689,7 @@
                     <?php if ((int) $currentUser['id'] === (int) $comm['user_id'] || $currentUser['role'] === 'admin'): ?>
                       <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 0.75rem; color: #ef4444;" onclick="deleteComment(<?= $commId ?>)">Delete</button>
                     <?php endif; ?>
-                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 0.75rem;" onclick="reportComment(<?= $commId ?>)">Report</button>
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 0.75rem;" onclick="if (typeof openCommentReportModal === 'function') { openCommentReportModal(<?= $commId ?>); } else { reportComment(<?= $commId ?>); }">Report</button>
                   <?php endif; ?>
                 </div>
               </div>
@@ -742,8 +742,13 @@
                           <?php endif; ?>
                           <span style="font-size: 0.72rem; color: var(--text-muted);"><?= \InfinityBlog\Community\CommunityRepository::formatRelativeTime((string) $reply['created_at']) ?></span>
                         </div>
-                        <?php if (!empty($currentUser) && ((int) $currentUser['id'] === (int) $reply['user_id'] || $currentUser['role'] === 'admin')): ?>
-                          <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 0.72rem; color: #ef4444;" onclick="deleteComment(<?= $replyId ?>)">Delete</button>
+                        <?php if (!empty($currentUser)): ?>
+                          <div style="display: flex; gap: 6px; align-items: center;">
+                            <?php if ((int) $currentUser['id'] === (int) $reply['user_id'] || $currentUser['role'] === 'admin'): ?>
+                              <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 0.72rem; color: #ef4444;" onclick="deleteComment(<?= $replyId ?>)">Delete</button>
+                            <?php endif; ?>
+                            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 0.72rem;" onclick="if (typeof openCommentReportModal === 'function') { openCommentReportModal(<?= $replyId ?>); } else { reportComment(<?= $replyId ?>); }">Report</button>
+                          </div>
                         <?php endif; ?>
                       </div>
                       <div style="font-size: 0.9rem; color: var(--text-main); line-height: 1.45; padding-left: 36px; word-break: break-word;">
@@ -2356,172 +2361,12 @@ async function reportComment(commentId) {
     });
     if (res.ok) {
       alert('Thank you. The comment has been flagged for moderation.');
+    } else {
+      const data = await res.json().catch(() => ({}));
+      alert(data.error?.message || 'Could not submit report.');
     }
   } catch (e) {
     alert('Error reporting comment.');
   }
-}
-
-// Post Reporting Handlers
-function openReportPostModal() {
-  const modal = document.getElementById('report-article-modal');
-  if (!modal) return;
-  modal.style.display = 'flex';
-  document.body.style.overflow = 'hidden';
-  const reasonSelect = document.getElementById('reportReasonSelect');
-  if (reasonSelect) {
-    reasonSelect.focus();
-  }
-}
-
-function closeReportPostModal() {
-  const modal = document.getElementById('report-article-modal');
-  if (!modal) return;
-  modal.style.display = 'none';
-  document.body.style.overflow = '';
-  const form = document.getElementById('reportPostForm');
-  if (form) form.reset();
-  const counter = document.getElementById('reportCharCounter');
-  if (counter) counter.textContent = '0 / 500';
-  const feedback = document.getElementById('reportFormFeedback');
-  if (feedback) {
-    feedback.style.display = 'none';
-    feedback.textContent = '';
-  }
-}
-
-function updateReportCharCount(textarea) {
-  const counter = document.getElementById('reportCharCounter');
-  if (counter && textarea) {
-    const len = textarea.value.length;
-    counter.textContent = `${len} / 500`;
-    if (len > 450) {
-      counter.style.color = '#ef4444';
-    } else {
-      counter.style.color = 'var(--text-muted)';
-    }
-  }
-}
-
-async function handleReportPostSubmit(event) {
-  event.preventDefault();
-  const btn = document.getElementById('reportSubmitBtn');
-  const feedback = document.getElementById('reportFormFeedback');
-  const reason = document.getElementById('reportReasonSelect')?.value;
-  const explanation = document.getElementById('reportExplanationTextarea')?.value || '';
-  const postId = <?= (int) $post['id'] ?>;
-
-  if (!reason) {
-    if (feedback) {
-      feedback.style.display = 'block';
-      feedback.style.background = '#fef2f2';
-      feedback.style.color = '#991b1b';
-      feedback.style.border = '1px solid #fecaca';
-      feedback.textContent = 'Please select a reason for reporting.';
-    }
-    return;
-  }
-
-  if (explanation.length > 500) {
-    if (feedback) {
-      feedback.style.display = 'block';
-      feedback.style.background = '#fef2f2';
-      feedback.style.color = '#991b1b';
-      feedback.style.border = '1px solid #fecaca';
-      feedback.textContent = 'Explanation must not exceed 500 characters.';
-    }
-    return;
-  }
-
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = 'Submitting...';
-  }
-
-  try {
-    let csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-    if (!csrf && window.BlogCMS && typeof window.BlogCMS.ensureCsrfToken === 'function') {
-      csrf = await window.BlogCMS.ensureCsrfToken();
-    }
-
-    const res = await fetch(`/api/posts/${postId}/report`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-Token': csrf || ''
-      },
-      body: JSON.stringify({
-        reason: reason,
-        explanation: explanation
-      })
-    });
-
-    const data = await res.json();
-
-    if (feedback) {
-      feedback.style.display = 'block';
-      if (res.ok && data.success) {
-        if (data.duplicate) {
-          feedback.style.background = '#eff6ff';
-          feedback.style.color = '#1e40af';
-          feedback.style.border = '1px solid #bfdbfe';
-        } else {
-          feedback.style.background = '#f0fdf4';
-          feedback.style.color = '#166534';
-          feedback.style.border = '1px solid #bbf7d0';
-        }
-        feedback.textContent = data.message || 'Report received. Thank you for helping keep our community safe.';
-
-        if (btn) {
-          btn.textContent = 'Report Submitted';
-          btn.disabled = true;
-        }
-
-        setTimeout(() => {
-          closeReportPostModal();
-        }, 2200);
-      } else {
-        feedback.style.background = '#fef2f2';
-        feedback.style.color = '#991b1b';
-        feedback.style.border = '1px solid #fecaca';
-        feedback.textContent = data.error?.message || data.message || 'Unable to submit report. Please try again.';
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = 'Submit Report';
-        }
-      }
-    }
-  } catch (err) {
-    if (feedback) {
-      feedback.style.display = 'block';
-      feedback.style.background = '#fef2f2';
-      feedback.style.color = '#991b1b';
-      feedback.style.border = '1px solid #fecaca';
-      feedback.textContent = 'A network error occurred. Please check your connection.';
-    }
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = 'Submit Report';
-    }
-  }
-}
-
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    const modal = document.getElementById('report-article-modal');
-    if (modal && modal.style.display === 'flex') {
-      closeReportPostModal();
-    }
-  }
-});
-
-const reportModalBackdrop = document.getElementById('report-article-modal');
-if (reportModalBackdrop) {
-  reportModalBackdrop.addEventListener('click', (e) => {
-    if (e.target === reportModalBackdrop) {
-      closeReportPostModal();
-    }
-  });
 }
 </script>

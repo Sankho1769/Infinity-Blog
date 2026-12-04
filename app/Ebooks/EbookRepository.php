@@ -838,6 +838,18 @@ final class EbookRepository
 
         $reportId = (int) $this->pdo->lastInsertId();
 
+        try {
+            $bookTitle = mb_substr((string) ($book['title'] ?? 'eBook'), 0, 70);
+            (new \InfinityBlog\Social\NotificationRepository($this->pdo))->notifyAdmins(
+                $reporterId,
+                'ebook_report',
+                $ebookId,
+                'New eBook report for "' . $bookTitle . '" (' . $cleanReason . ').'
+            );
+        } catch (\Throwable) {
+            // Best-effort admin notification
+        }
+
         return [
             'status' => 'success',
             'id' => $reportId,

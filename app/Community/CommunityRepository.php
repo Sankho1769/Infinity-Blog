@@ -529,7 +529,18 @@ final class CommunityRepository
             ':reason' => trim($reason),
             ':now' => $now,
         ]);
-        return (int) $this->pdo->lastInsertId();
+        $reportId = (int) $this->pdo->lastInsertId();
+        try {
+            (new \InfinityBlog\Social\NotificationRepository($this->pdo))->notifyAdmins(
+                $reporterId,
+                'comment_report',
+                $commentId,
+                'New comment report: "' . mb_substr(trim($reason), 0, 70) . '".'
+            );
+        } catch (\Throwable) {
+            // Best-effort admin notification
+        }
+        return $reportId;
     }
 
     /**
@@ -625,6 +636,130 @@ final class CommunityRepository
         $stmt->execute([':cid' => $categoryId]);
         $room = $stmt->fetch(PDO::FETCH_ASSOC);
         return is_array($room) ? $room : null;
+    }
+
+    /**
+     * Return all chat rooms (both active and inactive) for admin management.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function getAllChatRoomsForAdmin(): array
+    {
+        try {
+            $stmt = $this->pdo->query(
+                'SELECT r.id, r.slug, r.name, r.description, r.category_id, r.created_by, r.is_active, r.created_at, ' .
+                'c.name AS category_name, c.slug AS category_slug, c.icon_name, c.custom_logo_path, ' .
+                'u.display_name AS creator_name, u.username AS creator_username, ' .
+                '(SELECT COUNT(*) FROM chat_room_messages m WHERE m.room_id = r.id) AS message_count, ' .
+                '(SELECT COUNT(*) FROM chat_room_members cm WHERE cm.room_id = r.id) AS member_count, ' .
+                '(SELECT m.message FROM chat_room_messages m WHERE m.room_id = r.id ORDER BY m.id DESC LIMIT 1) AS latest_message, ' .
+                '(SELECT m.created_at FROM chat_room_messages m WHERE m.room_id = r.id ORDER BY m.id DESC LIMIT 1) AS latest_message_at ' .
+                'FROM chat_rooms r ' .
+                'LEFT JOIN categories c ON r.category_id = c.id ' .
+                'LEFT JOIN users u ON r.created_by = u.id ' .
+                'ORDER BY r.is_active DESC, member_count DESC, message_count DESC, r.id ASC'
+            );
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            return is_array($rows) ? $rows : [];
+        } catch (\Throwable) {
+            return $this->getChatRooms();
+        }
+    }
+
+    /**
+     * List all members of a group/community room with profile metadata.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function getRoomMembers(int $roomId, int $limit = 200): array
+    {
+        $limit = max(1, min(500, $limit));
+        try {
+            $stmt = $this->pdo->prepare(
+                "SELECT u.id, u.username, u.display_name, u.email, u.avatar_path, u.role, u.status, " .
+                "u.profile_visibility, u.last_login_at, m.joined_at " .
+                "FROM chat_room_members m " .
+                "JOIN users u ON u.id = m.user_id " .
+                "WHERE m.room_id = :rid " .
+                "ORDER BY CASE WHEN u.role = 'admin' THEN 0 ELSE 1 END ASC, m.joined_at DESC, u.id ASC " .
+                "LIMIT " . $limit
+            );
+            $stmt->execute([':rid' => $roomId]);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            if (!is_array($rows)) {
+                return [];
+            }
+            foreach ($rows as &$r) {
+                $r['avatar_url'] = \InfinityBlog\Support\UserIdentityHelper::resolveAvatarUrl($r['avatar_path'] ?? null);
+            }
+            unset($r);
+            return $rows;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * List all communities/groups a specific user has joined.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function getUserJoinedRooms(int $userId): array
+    {
+        try {
+            $stmt = $this->pdo->prepare(
+                "SELECT r.id, r.slug, r.name, r.is_active, m.joined_at " .
+                "FROM chat_room_members m " .
+                "JOIN chat_rooms r ON r.id = m.room_id " .
+                "WHERE m.user_id = :uid " .
+                "ORDER BY m.joined_at DESC"
+            );
+            $stmt->execute([':uid' => $userId]);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            return is_array($rows) ? $rows : [];
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    public function removeMemberFromRoom(int $roomId, int $userId): bool
+    {
+        try {
+            $stmt = $this->pdo->prepare('DELETE FROM chat_room_members WHERE room_id = :rid AND user_id = :uid');
+            $stmt->execute([':rid' => $roomId, ':uid' => $userId]);
+            return $stmt->rowCount() > 0;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    public function toggleRoomActive(int $roomId): ?bool
+    {
+        try {
+            $stmt = $this->pdo->prepare('SELECT is_active FROM chat_rooms WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $roomId]);
+            $cur = $stmt->fetchColumn();
+            if ($cur === false) {
+                return null;
+            }
+            $next = ((int) $cur) === 1 ? 0 : 1;
+            $upd = $this->pdo->prepare('UPDATE chat_rooms SET is_active = :val WHERE id = :id');
+            $upd->execute([':val' => $next, ':id' => $roomId]);
+            return $next === 1;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    public function deleteChatMessage(int $messageId): bool
+    {
+        try {
+            $stmt = $this->pdo->prepare('DELETE FROM chat_room_messages WHERE id = :id');
+            $stmt->execute([':id' => $messageId]);
+            return $stmt->rowCount() > 0;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     public function isMember(int $roomId, int $userId): bool
@@ -841,7 +976,18 @@ final class CommunityRepository
             ':reason' => trim($reason),
             ':created_at' => $now,
         ]);
-        return (int) $this->pdo->lastInsertId();
+        $reportId = (int) $this->pdo->lastInsertId();
+        try {
+            (new \InfinityBlog\Social\NotificationRepository($this->pdo))->notifyAdmins(
+                $reporterId,
+                'user_report',
+                $reportedUserId,
+                'New user account report submitted (' . mb_substr(trim($reason), 0, 70) . ').'
+            );
+        } catch (\Throwable) {
+            // Best-effort admin notification
+        }
+        return $reportId;
     }
 
     public function createNotification(int $userId, ?int $actorId, string $type, ?int $refId, string $message): int
@@ -884,5 +1030,96 @@ final class CommunityRepository
     {
         $stmt = $this->pdo->prepare('UPDATE user_notifications SET is_read = 1 WHERE user_id = :uid');
         $stmt->execute([':uid' => $userId]);
+    }
+
+    /**
+     * List comment reports for admin moderation.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listCommentReports(int $limit = 50): array
+    {
+        try {
+            $limit = max(1, min(100, $limit));
+            $stmt = $this->pdo->query(
+                'SELECT cr.*, ac.post_id, ac.content AS comment_content, ac.status AS comment_status, ' .
+                'p.title AS post_title, ' .
+                'rep.display_name AS reporter_name, rep.username AS reporter_username, ' .
+                'cu.display_name AS comment_author_name, cu.username AS comment_author_username ' .
+                'FROM comment_reports cr ' .
+                'JOIN article_comments ac ON ac.id = cr.comment_id ' .
+                'LEFT JOIN posts p ON p.id = ac.post_id ' .
+                'LEFT JOIN users rep ON rep.id = cr.reporter_id ' .
+                'LEFT JOIN users cu ON cu.id = ac.user_id ' .
+                'ORDER BY CASE WHEN cr.status = \'pending\' THEN 0 ELSE 1 END, cr.created_at DESC, cr.id DESC ' .
+                'LIMIT ' . $limit
+            );
+            return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    public function updateCommentReportStatus(int $reportId, string $status, bool $deleteComment = false): bool
+    {
+        if (!in_array($status, ['pending', 'dismissed', 'action_taken'], true)) {
+            return false;
+        }
+        try {
+            if ($deleteComment) {
+                $cStmt = $this->pdo->prepare('SELECT comment_id FROM comment_reports WHERE id = :id LIMIT 1');
+                $cStmt->execute([':id' => $reportId]);
+                $commentId = $cStmt->fetchColumn();
+                if ($commentId !== false) {
+                    $del = $this->pdo->prepare("UPDATE article_comments SET status = 'deleted' WHERE id = :cid");
+                    $del->execute([':cid' => (int) $commentId]);
+                }
+                $status = 'action_taken';
+            }
+            $stmt = $this->pdo->prepare('UPDATE comment_reports SET status = :st WHERE id = :id');
+            $stmt->execute([':st' => $status, ':id' => $reportId]);
+            return $stmt->rowCount() > 0 || $deleteComment;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * List user reports for admin moderation.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listUserReports(int $limit = 50): array
+    {
+        try {
+            $limit = max(1, min(100, $limit));
+            $stmt = $this->pdo->query(
+                'SELECT ur.*, ' .
+                'rep.display_name AS reporter_name, rep.username AS reporter_username, ' .
+                'tu.display_name AS target_name, tu.username AS target_username, tu.status AS target_status ' .
+                'FROM user_reports ur ' .
+                'LEFT JOIN users rep ON rep.id = ur.reporter_id ' .
+                'LEFT JOIN users tu ON tu.id = ur.reported_user_id ' .
+                'ORDER BY CASE WHEN ur.status = \'pending\' THEN 0 ELSE 1 END, ur.created_at DESC, ur.id DESC ' .
+                'LIMIT ' . $limit
+            );
+            return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    public function updateUserReportStatus(int $reportId, string $status): bool
+    {
+        if (!in_array($status, ['pending', 'dismissed', 'action_taken'], true)) {
+            return false;
+        }
+        try {
+            $stmt = $this->pdo->prepare('UPDATE user_reports SET status = :st WHERE id = :id');
+            $stmt->execute([':st' => $status, ':id' => $reportId]);
+            return $stmt->rowCount() > 0;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 }

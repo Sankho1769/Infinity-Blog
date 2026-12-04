@@ -1,3 +1,4 @@
+<?php require __DIR__ . '/partials/admin_nav.php'; ?>
 <!-- Screen 7: Categories Page (Admin) -->
 <div class="dashboard-header dashboard-page-bg">
   <div>
@@ -89,8 +90,8 @@
 </div>
 
 <!-- Modal: Add Category -->
-<div id="new-category-modal" class="modal-overlay" role="dialog" aria-modal="true" style="display: none;">
-  <div class="modal-card" style="max-width: 580px; width: 92%; max-height: 90vh; overflow-y: auto;">
+<div id="new-category-modal" class="admin-modal-overlay" role="dialog" aria-modal="true" style="display: none;">
+  <div class="admin-modal-card" style="max-width: 580px; width: 92%; max-height: 90vh; overflow-y: auto;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
       <h3 class="modal-title" style="margin: 0;">Create Category</h3>
       <button type="button" class="alert-close-btn" onclick="closeCreateModal()" style="font-size: 1.4rem;">×</button>
@@ -173,8 +174,8 @@
 </div>
 
 <!-- Modal: Edit Category -->
-<div id="edit-category-modal" class="modal-overlay" role="dialog" aria-modal="true" style="display: none;">
-  <div class="modal-card" style="max-width: 580px; width: 92%; max-height: 90vh; overflow-y: auto;">
+<div id="edit-category-modal" class="admin-modal-overlay" role="dialog" aria-modal="true" style="display: none;">
+  <div class="admin-modal-card" style="max-width: 580px; width: 92%; max-height: 90vh; overflow-y: auto;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
       <h3 class="modal-title" style="margin: 0;">Edit Category</h3>
       <button type="button" class="alert-close-btn" onclick="closeEditModal()" style="font-size: 1.4rem;">×</button>
@@ -517,10 +518,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
 /* Modal & Tab Control Functions */
 function openCreateModal() {
-  document.getElementById('new-category-modal').style.display = 'flex';
+  const m = document.getElementById('new-category-modal');
+  if (!m) return;
+  if (m.parentElement !== document.body) document.body.appendChild(m);
+  m.style.display = 'flex';
+  m.classList.add('open');
 }
 function closeCreateModal() {
-  document.getElementById('new-category-modal').style.display = 'none';
+  const m = document.getElementById('new-category-modal');
+  if (!m) return;
+  m.classList.remove('open');
+  m.style.display = 'none';
 }
 
 function openEditModal(cat) {
@@ -561,12 +569,32 @@ function openEditModal(cat) {
   }
 
   clearEditLogoFile();
-  document.getElementById('edit-category-modal').style.display = 'flex';
+  const editModal = document.getElementById('edit-category-modal');
+  if (editModal) {
+    if (editModal.parentElement !== document.body) document.body.appendChild(editModal);
+    editModal.style.display = 'flex';
+    editModal.classList.add('open');
+  }
 }
 
 function closeEditModal() {
-  document.getElementById('edit-category-modal').style.display = 'none';
+  const editModal = document.getElementById('edit-category-modal');
+  if (!editModal) return;
+  editModal.classList.remove('open');
+  editModal.style.display = 'none';
 }
+document.getElementById('new-category-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'new-category-modal') closeCreateModal();
+});
+document.getElementById('edit-category-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'edit-category-modal') closeEditModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeCreateModal();
+    closeEditModal();
+  }
+});
 
 function switchCreateBrandingTab(tab) {
   const iconSec = document.getElementById('create-icon-picker-section');

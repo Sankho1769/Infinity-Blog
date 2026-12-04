@@ -5,6 +5,7 @@ declare(strict_types=1);
  */
 ?>
 <div class="page-container" style="max-width: 1200px; margin: 0 auto; padding: 36px 20px;">
+<?php require __DIR__ . '/partials/admin_nav.php'; ?>
 
   <!-- Header -->
   <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 28px; flex-wrap: wrap; gap: 16px;">
@@ -182,8 +183,8 @@ async function moderateEbookReport(reportId, status, action, btn) {
     if (res.ok) {
       window.location.reload();
     } else {
-      const d = await res.json();
-      alert(d.error || 'Failed to update report.');
+      const d = await res.json().catch(() => ({}));
+      alert(d.error?.message || (typeof d.error === 'string' ? d.error : 'Failed to update report.'));
     }
   } catch (e) {
     alert('Network error.');

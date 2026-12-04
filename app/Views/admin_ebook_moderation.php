@@ -5,6 +5,7 @@ declare(strict_types=1);
  */
 ?>
 <div class="page-container" style="max-width: 1280px; margin: 0 auto; padding: 36px 20px;">
+<?php require __DIR__ . '/partials/admin_nav.php'; ?>
 
   <!-- Header -->
   <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 28px; flex-wrap: wrap; gap: 16px;">
@@ -24,9 +25,6 @@ declare(strict_types=1);
       </a>
       <a href="/ebooks" class="btn btn-secondary" style="border-radius: 10px; font-size: 0.88rem;">
         📚 Public Library
-      </a>
-      <a href="/ebooks/upload" class="btn btn-primary" style="border-radius: 10px; font-size: 0.88rem;">
-        ➕ Upload Book
       </a>
     </div>
   </div>
@@ -161,7 +159,7 @@ declare(strict_types=1);
                       <?= $uploaderName ?? 'Member' ?>
                     </div>
                     <?php if ($uploaderUsername): ?>
-                      <a href="/profile/<?= urlencode($uploaderUsername) ?>" target="_blank" style="font-size: 0.82rem; color: var(--text-muted); text-decoration: none;">
+                      <a href="/author/<?= urlencode($uploaderUsername) ?>" target="_blank" style="font-size: 0.82rem; color: var(--text-muted); text-decoration: none;">
                         @<?= $uploaderUsername ?>
                       </a>
                     <?php endif; ?>

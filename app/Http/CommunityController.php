@@ -106,7 +106,44 @@ final class CommunityController
             if ($user === null) {
                 return ['status' => 401, 'body' => ApiErrorResponder::build('UNAUTHENTICATED', 'Please sign in to access chat rooms.')];
             }
-            return ['status' => 200, 'body' => ['data' => $this->community->getChatRooms()]];
+            $roomsList = $user->role === 'admin'
+                ? $this->community->getAllChatRoomsForAdmin()
+                : $this->community->getChatRooms();
+            return ['status' => 200, 'body' => ['data' => $roomsList]];
+        }
+
+        // Group members list: GET /api/chat/rooms/{slug}/members
+        if ($method === 'GET' && preg_match('#^/api/chat/rooms/([a-zA-Z0-9_\-]+)/members$#D', $path, $m)) {
+            $user = $this->guard->user();
+            if ($user === null) {
+                return ['status' => 401, 'body' => ApiErrorResponder::build('UNAUTHENTICATED', 'Please sign in to view group members.')];
+            }
+            $room = $this->community->getChatRoomBySlug($m[1]);
+            if ($room === null || ($user->role !== 'admin' && empty($room['is_active']))) {
+                return ['status' => 404, 'body' => ApiErrorResponder::build('NOT_FOUND', 'Group not found.')];
+            }
+            $rawMembers = $this->community->getRoomMembers((int) $room['id']);
+            $isAdmin = $user->role === 'admin';
+            $members = array_map(static function (array $mem) use ($isAdmin): array {
+                $item = [
+                    'id' => (int) $mem['id'],
+                    'username' => (string) ($mem['username'] ?? ''),
+                    'display_name' => (string) ($mem['display_name'] ?? $mem['username'] ?? ''),
+                    'avatar_url' => $mem['avatar_url'] ?? null,
+                    'role' => (string) ($mem['role'] ?? 'user'),
+                    'joined_at' => $mem['joined_at'] ?? null,
+                    'profile_url' => '/author/' . urlencode((string) ($mem['username'] ?? (string) $mem['id'])),
+                ];
+                if ($isAdmin) {
+                    $item['email'] = $mem['email'] ?? null;
+                    $item['status'] = $mem['status'] ?? 'active';
+                    $item['profile_visibility'] = $mem['profile_visibility'] ?? 'public';
+                    $item['last_login_at'] = $mem['last_login_at'] ?? null;
+                    $item['admin_inspect_url'] = '/admin/users/' . (int) $mem['id'] . '/view';
+                }
+                return $item;
+            }, $rawMembers);
+            return ['status' => 200, 'body' => ['data' => ['members' => $members, 'count' => count($members)]]];
         }
 
         // Chat messages: GET /api/chat/rooms/{slug}/messages
@@ -116,10 +153,10 @@ final class CommunityController
                 return ['status' => 401, 'body' => ApiErrorResponder::build('UNAUTHENTICATED', 'Please sign in to access chat messages.')];
             }
             $room = $this->community->getChatRoomBySlug($m[1]);
-            if ($room === null) {
+            if ($room === null || ($user->role !== 'admin' && empty($room['is_active']))) {
                 return ['status' => 404, 'body' => ApiErrorResponder::build('NOT_FOUND', 'Chat room not found.')];
             }
-            $isMember = $this->community->isMember((int) $room['id'], $user->id);
+            $isMember = $user->role === 'admin' || $this->community->isMember((int) $room['id'], $user->id);
             $memberCount = $this->community->getRoomMemberCount((int) $room['id']);
             $afterId = isset($_GET['after']) ? (int) $_GET['after'] : (isset($_GET['after_id']) ? (int) $_GET['after_id'] : null);
             $messages = $this->community->getChatMessages((int) $room['id'], 50, $afterId, $user->id);
@@ -129,9 +166,23 @@ final class CommunityController
                     'data' => $messages,
                     'room' => $room,
                     'is_member' => $isMember,
+                    'is_admin' => $user->role === 'admin',
                     'member_count' => $memberCount,
                 ],
             ];
+        }
+
+        // Admin delete chat message: POST|DELETE /api/admin/chat/messages/{id}/delete
+        if (($method === 'POST' || $method === 'DELETE') && preg_match('#^/api/admin/chat/messages/([0-9]+)/delete$#D', $path, $m)) {
+            if (!$this->validateCsrf($request)) {
+                return ['status' => 403, 'body' => ApiErrorResponder::build('CSRF_INVALID', 'Security verification failed.')];
+            }
+            $user = $this->guard->user();
+            if ($user === null || $user->role !== 'admin') {
+                return ['status' => 403, 'body' => ApiErrorResponder::build('FORBIDDEN', 'Admin authorization required.')];
+            }
+            $ok = $this->community->deleteChatMessage((int) $m[1]);
+            return ['status' => $ok ? 200 : 404, 'body' => ['data' => ['deleted' => $ok]]];
         }
 
         // Join chat room: POST /api/chat/rooms/{slug}/join
@@ -385,12 +436,12 @@ final class CommunityController
             return ['status' => 404, 'body' => ApiErrorResponder::build('NOT_FOUND', 'Room not found.')];
         }
 
-        if (empty($room['is_active'])) {
+        if (empty($room['is_active']) && $user->role !== 'admin') {
             return ['status' => 403, 'body' => ApiErrorResponder::build('ROOM_INACTIVE', 'This community room is inactive.')];
         }
 
-        // Server-side membership authorization check
-        if (!$this->community->isMember((int) $room['id'], $user->id)) {
+        // Server-side membership authorization check (admins have full access to all groups)
+        if ($user->role !== 'admin' && !$this->community->isMember((int) $room['id'], $user->id)) {
             return ['status' => 403, 'body' => ApiErrorResponder::build('MEMBERSHIP_REQUIRED', 'You must join this community before sending messages.')];
         }
 

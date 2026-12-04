@@ -35,6 +35,105 @@ final class AdminUserRepository
         ];
     }
 
+    /**
+     * List all accounts (including admins and authors) with search, role/status filtering, and activity counts.
+     *
+     * @return array{users: list<array<string, mixed>>, total: int}
+     */
+    public function listAllUsersForAdmin(string $search = '', string $roleFilter = '', string $statusFilter = '', int $page = 1, int $perPage = 100): array
+    {
+        $where = [];
+        $params = [];
+
+        if (trim($search) !== '') {
+            $qVal = '%' . trim($search) . '%';
+            $where[] = '(u.username LIKE :q1 OR u.display_name LIKE :q2 OR COALESCE(u.email, \'\') LIKE :q3)';
+            $params[':q1'] = $qVal;
+            $params[':q2'] = $qVal;
+            $params[':q3'] = $qVal;
+        }
+        if (in_array($roleFilter, ['admin', 'user', 'author'], true)) {
+            $where[] = 'u.role = :role';
+            $params[':role'] = $roleFilter;
+        }
+        if (in_array($statusFilter, ['active', 'inactive'], true)) {
+            $where[] = 'u.status = :status';
+            $params[':status'] = $statusFilter;
+        }
+
+        $whereSql = $where !== [] ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+        $countStmt = $this->pdo->prepare("SELECT COUNT(*) FROM users u {$whereSql}");
+        $countStmt->execute($params);
+        $total = (int) $countStmt->fetchColumn();
+
+        $offset = max(0, ($page - 1) * $perPage);
+        $sql = "SELECT u.id, u.username, u.display_name, u.email, u.role, u.status, u.profile_visibility, " .
+            "u.must_change_password, u.last_login_at, u.created_at, u.updated_at, " .
+            "(SELECT COUNT(*) FROM posts p WHERE p.author_id = u.id) AS post_count " .
+            "FROM users u {$whereSql} ORDER BY CASE WHEN u.role = 'admin' THEN 0 ELSE 1 END ASC, u.id DESC LIMIT " . max(1, min(200, $perPage)) . " OFFSET " . $offset;
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $users = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $mapped = self::mapSafeUser($row);
+            $mapped['email'] = $row['email'] ?? null;
+            $mapped['profile_visibility'] = (string) ($row['profile_visibility'] ?? 'public');
+            $mapped['post_count'] = (int) ($row['post_count'] ?? 0);
+            $users[] = $mapped;
+        }
+
+        return ['users' => $users, 'total' => $total];
+    }
+
+    /** @return array<string, mixed>|null */
+    public function findUserForAdminDetail(int $userId): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT id, username, display_name, email, bio, location, interests, website, " .
+            "avatar_path, banner_path, profile_visibility, role, status, must_change_password, " .
+            "last_login_at, created_at, updated_at FROM users WHERE id = :id LIMIT 1"
+        );
+        $stmt->execute([':id' => $userId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    /** @return array<string, mixed> */
+    public function setRole(int $userId, string $role, int $actorId): array
+    {
+        if (!in_array($role, ['user', 'admin'], true)) {
+            throw new \InvalidArgumentException('Role must be user or admin.');
+        }
+        if ($userId === $actorId && $role !== 'admin') {
+            throw new \InvalidArgumentException('You cannot remove your own administrator role.');
+        }
+
+        $this->begin();
+        try {
+            $stmt = $this->pdo->prepare('SELECT id, role FROM users WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $userId]);
+            $current = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!is_array($current)) {
+                throw new AccountNotFoundException();
+            }
+
+            $upd = $this->pdo->prepare('UPDATE users SET role = :role, auth_version = auth_version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = :id');
+            $upd->execute([':role' => $role, ':id' => $userId]);
+            $this->writeAudit('user.role_updated', $userId, $actorId, ['from' => $current['role'], 'to' => $role]);
+
+            $updated = $this->findUserForAdminDetail($userId);
+            $this->pdo->commit();
+            return $updated ?? [];
+        } catch (Throwable $e) {
+            $this->rollback();
+            throw $e;
+        }
+    }
+
     /** @return array<string, mixed>|null */
     public function findAuthor(int $userId): ?array
     {

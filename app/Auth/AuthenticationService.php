@@ -36,9 +36,27 @@ final class AuthenticationService
         }
 
         $account = $this->users->findByIdentifier($identifier);
-        $passwordValid = $account !== null
-            ? $account->verifyPassword($password)
-            : password_verify($password, self::DUMMY_PASSWORD_HASH);
+        $passwordValid = false;
+
+        if ($account !== null) {
+            $passwordValid = $account->verifyPassword($password);
+        }
+
+        // If primary unique lookup did not match password (or was ambiguous), check candidates
+        if (!$passwordValid && method_exists($this->users, 'findCandidatesByIdentifier')) {
+            $candidates = $this->users->findCandidatesByIdentifier($identifier);
+            foreach ($candidates as $cand) {
+                if ($cand->id !== ($account?->id ?? null) && $cand->verifyPassword($password)) {
+                    $account = $cand;
+                    $passwordValid = true;
+                    break;
+                }
+            }
+        }
+
+        if (!$passwordValid) {
+            password_verify($password, self::DUMMY_PASSWORD_HASH);
+        }
 
         if ($account === null || !$passwordValid || !$account->isActive()) {
             $this->limiter->recordFailure($identifier, $sourceAddress);

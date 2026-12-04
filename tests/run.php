@@ -5263,6 +5263,324 @@ $run('Registration and login challenge endpoints never expose dev_code in test o
     }
 });
 
+$run('AdminDashboardService and WebController adminOverview aggregate stats, SVG diagrams, queues, and enforce admin access', static function () use ($withSession, $expect, $createProfileTestDatabase, $validConfiguration): void {
+    $withSession(static function () use ($expect, $createProfileTestDatabase, $validConfiguration): void {
+        $pdo = $createProfileTestDatabase();
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS post_scores (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, user_id INTEGER, score INTEGER, created_at TEXT, updated_at TEXT);
+            CREATE TABLE IF NOT EXISTS post_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, status TEXT, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS contact_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, email TEXT, subject TEXT, message TEXT, status TEXT, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS article_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, user_id INTEGER, content TEXT, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS article_assistant_chats (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, user_id INTEGER, question TEXT, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS ebooks (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, title TEXT, status TEXT, read_count INTEGER DEFAULT 0, download_count INTEGER DEFAULT 0, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS ebook_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, ebook_id INTEGER, status TEXT, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS comment_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, comment_id INTEGER, status TEXT, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS review_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, review_id INTEGER, status TEXT, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS user_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, reported_user_id INTEGER, status TEXT, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS post_reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, user_id INTEGER, rating INTEGER, status TEXT, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS user_bookmarks (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, post_id INTEGER, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS user_reading_history (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, post_id INTEGER, completed INTEGER DEFAULT 0, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS chat_rooms (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT, name TEXT, is_active INTEGER DEFAULT 1, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS chat_room_members (id INTEGER PRIMARY KEY AUTOINCREMENT, room_id INTEGER, user_id INTEGER, joined_at TEXT);
+            CREATE TABLE IF NOT EXISTS chat_room_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, room_id INTEGER, user_id INTEGER, message TEXT, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS user_notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, is_read INTEGER DEFAULT 0, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS user_saved_ebooks (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ebook_id INTEGER, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS post_versions (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, author_id INTEGER, title TEXT, content TEXT, version_number INTEGER, created_at TEXT);
+            CREATE TABLE IF NOT EXISTS admin_notices (id INTEGER PRIMARY KEY AUTOINCREMENT, admin_id INTEGER, title TEXT, body TEXT, severity TEXT DEFAULT 'info', audience TEXT DEFAULT 'all', is_pinned INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, expires_at TEXT NULL, created_at TEXT, updated_at TEXT);
+            CREATE TABLE IF NOT EXISTS schema_migrations (migration TEXT PRIMARY KEY, applied_at TEXT);
+        ");
+
+        $now = gmdate('Y-m-d H:i:s');
+        $users = new UserRepository($pdo);
+        $adminId = $users->createUser('Command Admin', 'cmd_admin@example.com', password_hash('AdminPass!1234', PASSWORD_DEFAULT));
+        $pdo->exec("UPDATE users SET role = 'admin', last_login_at = '{$now}' WHERE id = {$adminId}");
+        $authorId = $users->createUser('Lead Writer', 'lead_writer@example.com', password_hash('AuthorPass!123', PASSWORD_DEFAULT));
+        $pdo->exec("UPDATE users SET last_login_at = '{$now}' WHERE id = {$authorId}");
+
+        $pdo->exec("INSERT INTO categories (name, slug, description, is_active, created_by) VALUES ('Engineering', 'engineering', 'Systems and code', 1, {$adminId})");
+        $catId = (int) $pdo->lastInsertId();
+
+        $pdo->exec("INSERT INTO posts (author_id, category_id, title, content, summary, status, views_count, created_at, published_at) VALUES
+            ({$authorId}, {$catId}, 'Distributed Systems Deep Dive', 'Body text', 'Concise AI summary', 'published', 420, '{$now}', '{$now}'),
+            ({$authorId}, {$catId}, 'Upcoming Draft Article', 'Draft body', NULL, 'draft', 0, '{$now}', NULL)");
+        $pubPostId = (int) $pdo->lastInsertId() - 1;
+
+        $pdo->exec("INSERT INTO post_scores (post_id, user_id, score, created_at, updated_at) VALUES ({$pubPostId}, {$adminId}, 5, '{$now}', '{$now}')");
+        $pdo->exec("INSERT INTO ebooks (user_id, title, status, read_count, download_count, created_at) VALUES ({$authorId}, 'Pending Guide', 'pending', 12, 3, '{$now}'), ({$adminId}, 'Published Handbook', 'published', 80, 20, '{$now}')");
+        $pdo->exec("INSERT INTO contact_messages (name, email, subject, message, status, created_at) VALUES ('Reader', 'reader@example.com', 'Question', 'Hello', 'received', '{$now}')");
+        $pdo->exec("INSERT INTO chat_rooms (slug, name, is_active, created_at) VALUES ('engineering', 'Engineering Room', 1, '{$now}')");
+        $pdo->exec("INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, created_at) VALUES ({$adminId}, 'auth.login_succeeded', 'user', {$adminId}, '{$now}'), ({$authorId}, 'post.published', 'post', {$pubPostId}, '{$now}')");
+
+        $noticeRepo = new \InfinityBlog\Admin\AdminNoticeRepository($pdo);
+        $createdNotice = $noticeRepo->createNotice($adminId, 'Maintenance Window', 'Planned DB upgrade tonight.', 'maintenance', 'all', true);
+        $expect(!empty($createdNotice['id']), 'AdminNoticeRepository creates notice');
+        $expect(count($noticeRepo->listActivePublic(5)) === 1, 'AdminNoticeRepository lists active public notices');
+
+        $config = AppConfig::fromArray($validConfiguration);
+        $service = new \InfinityBlog\Admin\AdminDashboardService($pdo, $config);
+        $overview = $service->getOverviewData(14);
+
+        $expect((int) $overview['users']['total'] >= 2, 'AdminDashboardService counts total users');
+        $expect((int) $overview['posts']['published'] === 1, 'AdminDashboardService counts published posts');
+        $expect((int) $overview['posts']['drafts'] === 1, 'AdminDashboardService counts draft posts');
+        $expect((int) $overview['posts']['total_views'] === 420, 'AdminDashboardService sums article views');
+        $expect((int) $overview['posts']['with_summary'] === 1, 'AdminDashboardService tracks AI summary coverage');
+        $expect((float) $overview['engagement']['avg_score'] === 5.0, 'AdminDashboardService calculates average reader score');
+        $expect((int) $overview['ebooks']['pending'] === 1, 'AdminDashboardService counts pending ebooks');
+        $expect((int) $overview['moderation']['unread_contact_messages'] === 1, 'AdminDashboardService counts received contact inquiries');
+        $expect((int) $overview['moderation']['total_actionable'] === 2, 'AdminDashboardService computes actionable moderation queue');
+        $expect(count($overview['timeline']) === 14, 'AdminDashboardService returns continuous 14-day timeline series');
+        $expect(!empty($overview['categories']), 'AdminDashboardService includes category distribution');
+        $expect(!empty($overview['contentTypes']), 'AdminDashboardService includes content type breakdown');
+        $expect((int) $overview['auditBreakdown']['total'] === 5, 'AdminDashboardService summarizes 30-day audit events');
+        $expect(!empty($overview['topPosts']) && (int) $overview['topPosts'][0]['views_count'] === 420, 'AdminDashboardService ranks top posts');
+        $expect(count($overview['pendingEbooksList']) === 1, 'AdminDashboardService lists pending ebooks for admin board');
+        $expect(count($overview['recentInquiries']) === 1, 'AdminDashboardService lists recent inquiries for admin board');
+        $expect(count($overview['topChatRooms']) === 1, 'AdminDashboardService lists community rooms for admin board');
+        $expect(count($overview['readerFunnel']) === 6, 'AdminDashboardService builds reader funnel stages');
+        $expect((int) $overview['activeNoticesCount'] === 1, 'AdminDashboardService counts active official notices');
+
+        // WebController access enforcement & rendering
+        $sessions = new SessionManager($config);
+        $sessions->start();
+        $guard = new AuthGuard($sessions, $users);
+        $postsRepo = new PostRepository($pdo);
+        $webController = new WebController(
+            posts: $postsRepo,
+            categories: new CategoryRepository($pdo),
+            users: $users,
+            adminUsers: new AdminUserRepository($pdo),
+            auditLogs: new AuditLogRepository($pdo),
+            guard: $guard,
+            sessions: $sessions,
+            config: $config
+        );
+        $postController = new PostController($postsRepo, $guard, $sessions);
+
+        // Non-admin must redirect to login
+        $sessions->establish($users->findById($authorId));
+        $authorResp = $webController->adminOverview(Request::fromValues('GET', '/admin/dashboard', '192.0.2.1'));
+        $expect($authorResp['status'] === 302, 'Non-admin cannot open /admin/dashboard');
+
+        // Admin renders dashboard with SVG charts, detailed panels, notices, and NO System Health box
+        $sessions->establish($users->findById($adminId));
+        $csrf = $sessions->csrfToken();
+        $adminResp = $webController->adminOverview(Request::fromValues('GET', '/admin/dashboard', '192.0.2.1'));
+        $expect($adminResp['status'] === 200, 'Admin /admin/dashboard renders HTTP 200');
+        $expect(!str_contains($adminResp['body'], 'System Health &amp; Infrastructure'), 'Removed System Health card from admin board');
+        $expect(str_contains($adminResp['body'], 'Reader Engagement &amp; Conversion Funnel'), 'Rendered overview includes Reader Funnel diagram');
+        $expect(str_contains($adminResp['body'], 'Platform Notices &amp; Announcements'), 'Rendered overview includes Official Notices manager');
+        $expect(str_contains($adminResp['body'], 'Maintenance Window'), 'Rendered overview lists published official notice');
+        $expect(str_contains($adminResp['body'], 'Pending eBook Moderation Queue'), 'Rendered overview includes pending ebook queue detail');
+        $expect(str_contains($adminResp['body'], 'Recent Contact Inquiries'), 'Rendered overview includes contact inquiries detail');
+        $expect(str_contains($adminResp['body'], 'admin-timeline-svg'), 'Rendered overview includes SVG growth diagram');
+        $expect(str_contains($adminResp['body'], 'admin-donut-svg'), 'Rendered overview includes SVG content donut diagram');
+
+        // Admin notice-only enforcement: cannot create articles, quick-posts, or upload eBooks
+        $adminStudioResp = $webController->newPost(Request::fromValues('GET', '/posts/new', '192.0.2.1'));
+        $expect($adminStudioResp['status'] === 302, 'Admin opening /posts/new is redirected to notice-only admin board');
+        $adminEbookUploadResp = $webController->ebooksUpload(Request::fromValues('GET', '/ebooks/upload', '192.0.2.1'));
+        $expect($adminEbookUploadResp['status'] === 302, 'Admin opening /ebooks/upload is redirected to notice-only admin board');
+        $adminQuickPostResp = $webController->quickPost(Request::fromValues('POST', '/api/feed/quick-post', '192.0.2.1', ['X-CSRF-Token' => $csrf], ['content' => 'Trying to post discussion']));
+        $expect($adminQuickPostResp['status'] === 403, 'Admin cannot create quick-post discussion/article');
+        $adminAuthorApiResp = $postController->handle(Request::fromValues('POST', '/author/posts', '192.0.2.1', ['X-CSRF-Token' => $csrf], ['title' => 'Article', 'content' => 'Body']));
+        $expect($adminAuthorApiResp['status'] === 403, 'Admin cannot create article via /author/posts');
+
+        // Admin CAN publish an official notice and it appears on home feed (which shows Admin Notice Mode)
+        $noticeApiResp = $webController->adminCreateNotice(Request::fromValues('POST', '/admin/notices', '192.0.2.1', ['Accept' => 'application/json', 'X-CSRF-Token' => $csrf], [
+            'title' => 'New Editorial Rules',
+            'body' => 'Please follow citation guidelines.',
+            'severity' => 'important',
+            'audience' => 'all',
+            'is_pinned' => '1',
+        ]));
+        $expect($noticeApiResp['status'] === 201, 'Admin can publish official notice');
+        $homeResp = $webController->home(Request::fromValues('GET', '/', '192.0.2.1'));
+        $expect($homeResp['status'] === 200 && str_contains($homeResp['body'], 'New Editorial Rules'), 'Official notice appears on homepage feed');
+        $expect(str_contains($homeResp['body'], 'ADMIN NOTICE MODE'), 'Homepage shows notice-only composer for admins');
+    });
+});
+
+$run('Admin full access covers private user profiles, all groups and members, user inspector, and role/status management', static function () use ($withSession, $expect, $createProfileTestDatabase, $validConfiguration): void {
+    $withSession(static function () use ($expect, $createProfileTestDatabase, $validConfiguration): void {
+        $pdo = $createProfileTestDatabase();
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS chat_rooms (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT, name TEXT, description TEXT, category_id INTEGER, created_by INTEGER, is_active INTEGER DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS chat_room_members (id INTEGER PRIMARY KEY AUTOINCREMENT, room_id INTEGER, user_id INTEGER, joined_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS chat_room_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, room_id INTEGER, user_id INTEGER, message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS article_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, user_id INTEGER, parent_id INTEGER, content TEXT, status TEXT DEFAULT 'published', is_pinned INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS user_blocks (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, blocked_user_id INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS user_follows (id INTEGER PRIMARY KEY AUTOINCREMENT, follower_id INTEGER, following_id INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS user_notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, actor_id INTEGER, type TEXT, reference_id INTEGER, message TEXT, is_read INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS post_scores (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, user_id INTEGER, score INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+        ");
+
+        $users = new UserRepository($pdo);
+        $adminId = $users->createUser('Super Admin', 'super_admin@example.com', password_hash('AdminPass!1234', PASSWORD_DEFAULT));
+        $pdo->exec("UPDATE users SET role = 'admin' WHERE id = {$adminId}");
+
+        $privateMemberId = $users->createUser('Private Member', 'priv_member@example.com', password_hash('MemberPass!123', PASSWORD_DEFAULT));
+        $pdo->exec("UPDATE users SET profile_visibility = 'private', bio = 'Hidden member bio' WHERE id = {$privateMemberId}");
+
+        $community = new \InfinityBlog\Community\CommunityRepository($pdo);
+        $roomId = $community->createChatRoom('Secret Lab', 'secret-lab', 'Private engineering room', null, $privateMemberId);
+        // Deactivate the room to verify admins still retain full access even to inactive groups
+        $toggled = $community->toggleRoomActive($roomId);
+        $expect($toggled === false, 'toggleRoomActive pauses active room');
+
+        $members = $community->getRoomMembers($roomId);
+        $expect(count($members) === 1 && (int) $members[0]['id'] === $privateMemberId, 'getRoomMembers returns joined members');
+
+        $config = AppConfig::fromArray($validConfiguration);
+        $sessions = new SessionManager($config);
+        $sessions->start();
+        $guard = new AuthGuard($sessions, $users);
+        $postsRepo = new PostRepository($pdo);
+        $adminUsersRepo = new AdminUserRepository($pdo);
+
+        $webController = new WebController(
+            posts: $postsRepo,
+            categories: new CategoryRepository($pdo),
+            users: $users,
+            adminUsers: $adminUsersRepo,
+            auditLogs: new AuditLogRepository($pdo),
+            guard: $guard,
+            sessions: $sessions,
+            config: $config,
+            follows: new \InfinityBlog\Social\FollowRepository($pdo),
+            community: $community
+        );
+        $commController = new \InfinityBlog\Http\CommunityController($community, $guard, $sessions, $postsRepo);
+
+        // Non-admin/guest cannot see private profile
+        $guestProfile = $webController->authorProfile(Request::fromValues('GET', '/author/private_member', '192.0.2.1'), 'private_member');
+        $expect($guestProfile['status'] === 404, 'Guest cannot view private profile');
+
+        // Sign in as admin
+        $sessions->establish($users->findById($adminId));
+        $csrf = $sessions->csrfToken();
+
+        // 1. Admin CAN view private profile + sees Admin Full Profile Access toolbar & joined group
+        $adminProfileView = $webController->authorProfile(Request::fromValues('GET', '/author/private_member', '192.0.2.1'), 'private_member');
+        $expect($adminProfileView['status'] === 200, 'Admin can view private user profile');
+        $expect(str_contains($adminProfileView['body'], 'Hidden member bio'), 'Private bio visible to admin');
+        $expect(str_contains($adminProfileView['body'], 'ADMIN FULL PROFILE ACCESS'), 'Admin profile banner rendered');
+
+        // 2. Admin CAN open Admin User Inspector & Groups Admin page
+        $userInspectResp = $webController->adminUserDetail(Request::fromValues('GET', '/admin/users/' . $privateMemberId . '/view', '192.0.2.1'), $privateMemberId);
+        $expect($userInspectResp['status'] === 200 && str_contains($userInspectResp['body'], 'Secret Lab'), 'Admin User Inspector renders user and joined groups');
+
+        $groupsPageResp = $webController->adminCommunities(Request::fromValues('GET', '/admin/communities-page?inspect=secret-lab', '192.0.2.1'));
+        $expect($groupsPageResp['status'] === 200 && str_contains($groupsPageResp['body'], 'Private Member'), 'Groups Admin shows inactive group and its members');
+
+        // 3. Admin CAN access inactive group detail, chat page, members API, and send message without joining
+        $commDetailResp = $webController->communityDetail(Request::fromValues('GET', '/community/secret-lab', '192.0.2.1'), 'secret-lab');
+        $expect($commDetailResp['status'] === 200 && str_contains($commDetailResp['body'], 'Private Member'), 'Admin can view inactive community page and member list');
+
+        $chatPageResp = $webController->chat(Request::fromValues('GET', '/chat/secret-lab', '192.0.2.1'), 'secret-lab');
+        $expect($chatPageResp['status'] === 200 && str_contains($chatPageResp['body'], 'Admin Full Access'), 'Admin can access inactive chat room without joining');
+
+        $membersApi = $commController->handle(Request::fromValues('GET', '/api/chat/rooms/secret-lab/members', '192.0.2.1'));
+        $expect($membersApi['status'] === 200 && count($membersApi['body']['data']['members']) === 1, 'Members API returns group member metadata for admin');
+
+        $adminChatPost = $commController->handle(Request::fromValues('POST', '/api/chat/rooms/secret-lab/messages', '192.0.2.1', ['X-CSRF-Token' => $csrf], ['message' => 'Admin notice in room']));
+        $expect($adminChatPost['status'] === 201, 'Admin can send chat message in any group without joining');
+
+        // 4. Admin can filter users with search query (verifies unique SQL placeholders) and manage roles
+        $searchRes = $adminUsersRepo->listAllUsersForAdmin('Private', '', 'active');
+        $expect(($searchRes['total'] ?? 0) === 1 && count($searchRes['users'] ?? []) === 1, 'Admin user search with multiple query placeholders succeeds');
+
+        // 5. Admin can remove member and update user role
+        $community->removeMemberFromRoom($roomId, $privateMemberId);
+        $expect($community->getRoomMemberCount($roomId) === 0, 'Admin can remove member from group');
+
+        $updatedRoleUser = $adminUsersRepo->setRole($privateMemberId, 'admin', $adminId);
+        $expect(($updatedRoleUser['role'] ?? '') === 'admin', 'AdminUserRepository::setRole promotes user');
+    });
+});
+
+$run('Report submission notifies admins, search filters work cleanly, and community reports connect to admin UI', static function () use ($expect, $withSession, $createProfileTestDatabase, $validConfiguration): void {
+    $withSession(static function () use ($expect, $createProfileTestDatabase, $validConfiguration): void {
+        $pdo = $createProfileTestDatabase();
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS post_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, reporter_id INTEGER, reason TEXT, explanation TEXT, status TEXT DEFAULT 'pending', reviewed_by INTEGER, reviewed_at TEXT, moderation_notes TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS article_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, user_id INTEGER, parent_id INTEGER, content TEXT, status TEXT DEFAULT 'published', is_pinned INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS comment_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, comment_id INTEGER, reporter_id INTEGER, reason TEXT, status TEXT DEFAULT 'pending', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS user_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, reporter_id INTEGER, reported_user_id INTEGER, reason TEXT, status TEXT DEFAULT 'pending', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS post_reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, user_id INTEGER, rating INTEGER, content TEXT, status TEXT DEFAULT 'published', created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS review_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, review_id INTEGER, reporter_id INTEGER, reason TEXT, explanation TEXT, status TEXT DEFAULT 'pending', created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS user_notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, actor_id INTEGER, type TEXT, reference_id INTEGER, message TEXT, is_read INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS post_scores (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, user_id INTEGER, score INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+        ");
+
+        $users = new UserRepository($pdo);
+        $adminId = $users->createUser('Admin One', 'admin_rpt@example.com', password_hash('AdminPass!1234', PASSWORD_DEFAULT));
+        $pdo->exec("UPDATE users SET role = 'admin', status = 'active' WHERE id = {$adminId}");
+
+        $authorId = $users->createUser('Writer Two', 'writer_rpt@example.com', password_hash('WriterPass!123', PASSWORD_DEFAULT));
+        $reporterId = $users->createUser('Reader Three', 'reader_rpt@example.com', password_hash('ReaderPass!123', PASSWORD_DEFAULT));
+
+        $cats = new CategoryRepository($pdo);
+        $catId = $cats->create('Tech', 'Technology stories', $adminId)['id'];
+        $posts = new PostRepository($pdo);
+        $now = gmdate('Y-m-d H:i:s');
+        $pdo->exec("INSERT INTO posts (author_id, category_id, title, content, status, created_at, published_at) VALUES ({$authorId}, {$catId}, 'Spammy Gadget Story', 'Some body', 'published', '{$now}', '{$now}')");
+        $postId = (int) $pdo->lastInsertId();
+
+        $reportRepo = new PostReportRepository($pdo);
+        $created = $reportRepo->createReport($postId, $reporterId, 'Spam or misleading content', 'Contains deceptive links');
+        $expect(($created['status'] ?? '') === 'created', 'createReport persists post report');
+
+        // Verify unique search placeholders work in both grouped and list report queries
+        $listSearch = $reportRepo->listReports(['search' => 'deceptive']);
+        $expect(($listSearch['total'] ?? 0) === 1, 'listReports search filter returns matching report');
+        $groupSearch = $reportRepo->getReportsGroupedByPost(['search' => 'Spammy']);
+        $expect(($groupSearch['total'] ?? 0) === 1, 'getReportsGroupedByPost search filter returns matching post');
+
+        // Verify admin notification was created and resolves to admin reported-posts page
+        $notifRepo = new \InfinityBlog\Social\NotificationRepository($pdo);
+        $adminNotifs = $notifRepo->getUserNotifications($adminId);
+        $expect(count($adminNotifs) >= 1 && $adminNotifs[0]['type'] === 'post_report', 'Submitting report creates admin notification');
+        $expect($adminNotifs[0]['target_url'] === '/admin/reported-posts-page', 'Post report notification links to admin moderation queue');
+
+        // Verify comment report flows to CommunityRepository admin queue and can hide comment
+        $community = new \InfinityBlog\Community\CommunityRepository($pdo);
+        $commentId = $community->addComment($postId, $authorId, 'Bad promotional spam comment');
+        $commentReportId = $community->reportComment($commentId, $reporterId, 'Spam or advertising');
+        $expect($commentReportId > 0, 'reportComment creates pending comment report');
+
+        $commReports = $community->listCommentReports(20);
+        $expect(count($commReports) === 1 && $commReports[0]['status'] === 'pending', 'listCommentReports lists pending comment report');
+
+        $hiddenOk = $community->updateCommentReportStatus($commentReportId, 'action_taken', true);
+        $expect($hiddenOk === true, 'updateCommentReportStatus action_taken + hide succeeds');
+
+        $config = AppConfig::fromArray($validConfiguration);
+        $sessions = new SessionManager($config);
+        $sessions->start();
+        $guard = new AuthGuard($sessions, $users);
+        $sessions->establish($users->findById($adminId));
+
+        $webController = new WebController(
+            posts: $posts,
+            categories: $cats,
+            users: $users,
+            adminUsers: new AdminUserRepository($pdo),
+            auditLogs: new AuditLogRepository($pdo),
+            guard: $guard,
+            sessions: $sessions,
+            config: $config,
+            postReports: $reportRepo,
+            community: $community
+        );
+
+        $_GET['view'] = 'community';
+        $communityModPage = $webController->adminReportedPosts(Request::fromValues('GET', '/admin/reported-posts-page?view=community', '192.0.2.1'));
+        unset($_GET['view']);
+        $expect($communityModPage['status'] === 200 && str_contains($communityModPage['body'], 'Bad promotional spam comment'), 'Admin community moderation tab renders reported comments');
+    });
+});
+
 $databaseTestFlag = getenv('INFINITY_BLOG_RUN_DB_TESTS');
 $runDatabaseTests = $databaseTestFlag === '1';
 $testDatabaseValues = [

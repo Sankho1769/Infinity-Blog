@@ -85,7 +85,7 @@ $renderer = new \InfinityBlog\Posts\ArticleContentRenderer();
           <span>💬</span> Open Live Chat
         </a>
 
-        <?php if ($catId !== null && !empty($currentUser)): ?>
+        <?php if ($catId !== null && !empty($currentUser) && ($currentUser['role'] ?? '') !== 'admin'): ?>
           <a href="/posts/new?category=<?= $catId ?>" class="btn btn-ghost btn-pill btn-sm" style="justify-content: center; text-decoration: none; font-size: 0.82rem;" title="Publish an article in this community">
             <span>✍️</span> Share a Story
           </a>
@@ -257,5 +257,65 @@ $renderer = new \InfinityBlog\Posts\ArticleContentRenderer();
       </div>
     <?php endif; ?>
   </div>
+
+  <!-- Group Members & Profiles Directory -->
+  <section class="glass-panel" style="padding: 22px 24px; border-radius: var(--radius-xl); margin-top: 24px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+      <div>
+        <h2 style="font-size: 1.15rem; font-weight: 800; color: var(--text-main); margin: 0;">
+          👥 Group Members (<?= count($members ?? []) ?>)
+        </h2>
+        <p style="font-size: 0.82rem; color: var(--text-muted); margin: 2px 0 0;">
+          <?= !empty($isAdminViewer) ? 'Admin Full Access: inspect any member profile or manage group membership.' : 'Community members participating in this group.' ?>
+        </p>
+      </div>
+      <?php if (!empty($isAdminViewer)): ?>
+        <a href="/admin/communities-page?inspect=<?= urlencode((string) ($community['slug'] ?? '')) ?>" class="btn btn-secondary btn-sm btn-pill">Manage in Groups Admin →</a>
+      <?php endif; ?>
+    </div>
+
+    <?php if (empty($members)): ?>
+      <p style="color: var(--text-muted); font-size: 0.88rem; margin: 0;">No members have joined this group yet.</p>
+    <?php else: ?>
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px;">
+        <?php foreach ($members as $mem): ?>
+          <?php
+            $memName = (string) ($mem['display_name'] ?: $mem['username']);
+            $memUsername = (string) ($mem['username'] ?? $mem['id']);
+          ?>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--glass-bg); border: 1px solid var(--glass-border);">
+            <a href="/author/<?= urlencode($memUsername) ?>" style="display: flex; align-items: center; gap: 10px; min-width: 0; text-decoration: none; color: inherit; flex: 1;">
+              <?php if (!empty($mem['avatar_url'])): ?>
+                <img src="<?= htmlspecialchars((string) $mem['avatar_url'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($memName, ENT_QUOTES, 'UTF-8') ?>" style="width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex-shrink: 0;">
+              <?php else: ?>
+                <div style="width: 34px; height: 34px; border-radius: 50%; background: var(--primary-gradient); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.85rem; flex-shrink: 0;">
+                  <?= strtoupper(mb_substr($memName, 0, 1)) ?>
+                </div>
+              <?php endif; ?>
+              <div style="min-width: 0;">
+                <div style="font-weight: 700; font-size: 0.88rem; color: var(--text-dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                  <?= htmlspecialchars($memName, ENT_QUOTES, 'UTF-8') ?>
+                  <?php if (($mem['role'] ?? '') === 'admin'): ?>
+                    <span class="user-role-badge admin" style="font-size: 0.65rem;">Admin</span>
+                  <?php endif; ?>
+                </div>
+                <div style="font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">@<?= htmlspecialchars($memUsername, ENT_QUOTES, 'UTF-8') ?></div>
+              </div>
+            </a>
+            <?php if (!empty($isAdminViewer)): ?>
+              <div style="display: flex; gap: 4px; flex-shrink: 0;">
+                <a href="/admin/users/<?= (int) $mem['id'] ?>/view" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 0.72rem;" title="Admin Inspect">Inspect</a>
+                <form method="POST" action="/admin/communities/<?= (int) $community['id'] ?>/members/<?= (int) $mem['id'] ?>/remove" style="display: inline;" onsubmit="return confirm('Remove this member from the group?');">
+                  <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) ($csrfToken ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+                  <input type="hidden" name="return_to" value="/community/<?= urlencode((string) ($community['slug'] ?? '')) ?>">
+                  <button type="submit" class="btn btn-danger-subtle btn-sm" style="padding: 3px 8px; font-size: 0.72rem;" title="Remove from group">✕</button>
+                </form>
+              </div>
+            <?php endif; ?>
+          </div>
+        <?php endforeach; ?>
+      </div>
+    <?php endif; ?>
+  </section>
 
 </div>

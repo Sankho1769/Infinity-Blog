@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace InfinityBlog\Http;
 
+use InfinityBlog\Admin\AdminDashboardService;
+use InfinityBlog\Admin\AdminNoticeRepository;
 use InfinityBlog\Audio\TtsService;
 use InfinityBlog\Audit\AuditLogRepository;
 use InfinityBlog\Auth\AuthGuard;
@@ -60,6 +62,8 @@ final class WebController
     private ?\InfinityBlog\Reviews\ReviewRepository $reviews;
     private ?\InfinityBlog\Ebooks\EbookRepository $ebooks;
     private ?\InfinityBlog\Ebooks\EbookFileService $ebookFileService;
+    private ?AdminDashboardService $adminDashboard = null;
+    private ?AdminNoticeRepository $adminNotices = null;
 
     public function __construct(
         PostRepository $posts,
@@ -370,6 +374,7 @@ final class WebController
             'emptyFollowing' => $emptyFollowing,
             'guestFollowing' => $guestFollowing,
             'timeGreeting' => $timeGreeting,
+            'activeNotices' => $this->adminNoticeRepo()->listActivePublic(5),
         ]);
         $res['headers'] = [
             'Cache-Control' => 'no-cache, private, must-revalidate',
@@ -797,7 +802,12 @@ final class WebController
     /** @return array{status: int, type: string, body: string} */
     public function publicCommunities(Request $request): array
     {
-        $rooms = $this->community !== null ? $this->community->getChatRooms() : [];
+        $rooms = [];
+        if ($this->community !== null) {
+            $rooms = ($this->guard->currentAccount()?->role === 'admin')
+                ? $this->community->getAllChatRoomsForAdmin()
+                : $this->community->getChatRooms();
+        }
         if (empty($rooms) && $this->community !== null) {
             $adminId = $this->users->findFirstAdminId();
             if ($adminId !== null) {
@@ -875,12 +885,13 @@ final class WebController
     public function communityDetail(Request $request, string $slug): array
     {
         $cleanSlug = trim($slug);
+        $account = $this->guard->currentAccount();
+        $isAdminViewer = $account !== null && $account->role === 'admin';
         $room = $this->community?->getChatRoomBySlug($cleanSlug);
-        if ($room === null || empty($room['is_active'])) {
+        if ($room === null || (!$isAdminViewer && empty($room['is_active']))) {
             return $this->notFound('The requested community could not be found.');
         }
 
-        $account = $this->guard->currentAccount();
         $roomId = (int) $room['id'];
         $isMember = false;
         if ($account !== null && $this->community !== null) {
@@ -888,6 +899,7 @@ final class WebController
         }
 
         $memberCount = $this->community !== null ? $this->community->getRoomMemberCount($roomId) : 0;
+        $members = $this->community !== null ? $this->community->getRoomMembers($roomId, 200) : [];
 
         // Fetch posts for this community (by category_id if associated)
         $posts = [];
@@ -975,7 +987,9 @@ final class WebController
             'activeNav' => 'communities',
             'community' => $room,
             'isMember' => $isMember,
+            'isAdminViewer' => $isAdminViewer,
             'memberCount' => $memberCount,
+            'members' => $members,
             'posts' => $posts,
             'totalPosts' => $totalPosts,
             'chatMessageCount' => $chatMessageCount,
@@ -983,6 +997,7 @@ final class WebController
                 'id' => $account->id,
                 'username' => $account->username,
                 'display_name' => $account->displayName,
+                'role' => $account->role,
                 'avatar_path' => $account->avatarPath,
                 'avatar_url' => \InfinityBlog\Posts\ArticleImageHelper::resolveAvatarUrl($account->avatarPath),
             ] : null,
@@ -1008,17 +1023,28 @@ final class WebController
             return $this->notFound('The requested author was not found.');
         }
 
+        $account = $this->guard->currentAccount();
+        $isAdminViewer = $account !== null && $account->role === 'admin';
+
         $author = $this->users->findPublicAuthor($id);
+        $targetUser = $this->users->findById($id);
         if ($author === null) {
-            $user = $this->users->findById($id);
-            if ($user !== null && $user->role !== 'admin' && $user->status === 'active' && $user->profileVisibility !== 'private') {
-                $author = array_merge($user->toPublicArray(), [
+            if ($targetUser !== null && ($isAdminViewer || ($targetUser->role !== 'admin' && $targetUser->status === 'active' && $targetUser->profileVisibility !== 'private'))) {
+                $author = array_merge($targetUser->toPublicArray(), [
                     'post_count' => 0,
                 ]);
             } else {
                 return $this->notFound('The requested author was not found.');
             }
         }
+        $adminJoinedGroups = ($isAdminViewer && $this->community !== null) ? $this->community->getUserJoinedRooms($id) : [];
+        $adminTargetDetails = ($isAdminViewer && $targetUser !== null) ? [
+            'id' => $targetUser->id,
+            'email' => $targetUser->email,
+            'role' => $targetUser->role,
+            'status' => $targetUser->status,
+            'profile_visibility' => $targetUser->profileVisibility,
+        ] : null;
 
         $author['avatar_url'] = $this->resolveAvatarUrl($author['avatar_path'] ?? null);
         $author['banner_url'] = $this->resolveBannerUrl($author['banner_path'] ?? null);
@@ -1029,7 +1055,6 @@ final class WebController
 
         $followerCount = $this->follows !== null ? $this->follows->getFollowerCount($id) : 0;
         $followingCount = $this->follows !== null ? $this->follows->getFollowingCount($id) : 0;
-        $account = $this->guard->currentAccount();
         $isFollowing = ($this->follows !== null && $account !== null) ? $this->follows->isFollowing($account->id, $id) : false;
         $followers = $this->follows !== null ? $this->follows->getFollowers($id, 20) : [];
         $following = $this->follows !== null ? $this->follows->getFollowing($id, 20) : [];
@@ -1047,6 +1072,9 @@ final class WebController
             'followers' => $followers,
             'following' => $following,
             'isSelf' => $account !== null && $account->id === $id,
+            'isAdminViewer' => $isAdminViewer,
+            'adminTargetDetails' => $adminTargetDetails,
+            'adminJoinedGroups' => $adminJoinedGroups,
         ]);
     }
 
@@ -1287,6 +1315,9 @@ final class WebController
             $currentUri = $_SERVER['REQUEST_URI'] ?? '/posts/new';
             return $this->redirect('/login?redirect=' . urlencode($currentUri));
         }
+        if ($account->role === 'admin') {
+            return $this->redirect('/admin/dashboard?notice_only=1#admin-notices');
+        }
 
         $activeCategories = $this->categories->listActive();
 
@@ -1407,6 +1438,130 @@ final class WebController
     }
 
     /** @return array{status: int, type: string, body: string} */
+    public function adminOverview(Request $request): array
+    {
+        $account = $this->guard->currentAccount();
+        if ($account === null || $account->role !== 'admin') {
+            return $this->redirect('/login?redirect=' . urlencode('/admin/dashboard'));
+        }
+
+        $daysParam = (int) ($request->query('days') ?? ($_GET['days'] ?? 30));
+        $days = in_array($daysParam, [7, 14, 30, 60, 90], true) ? $daysParam : 30;
+        $overview = $this->adminDashboardService()->getOverviewData($days);
+        $notices = $this->adminNoticeRepo()->listAll(20);
+
+        return $this->render('admin_overview', [
+            'pageTitle' => 'Admin Command Center — Analytics & Telemetry',
+            'metaDescription' => 'Platform-wide statistics, growth diagrams, moderation queues, and official notices for Infinity Blog administrators.',
+            'activeNav' => 'admin_overview',
+            'overview' => $overview,
+            'days' => $days,
+            'notices' => $notices,
+            'noticeOnlyBlocked' => (($_GET['notice_only'] ?? '') === '1'),
+            'noticePosted' => (($_GET['notice_posted'] ?? '') === '1'),
+            'noticeUpdated' => (($_GET['notice_updated'] ?? '') === '1'),
+            'adminNavQueue' => $overview['moderation'] ?? [],
+        ]);
+    }
+
+    /** @return array{status: int, type: string, body: string} */
+    public function adminCreateNotice(Request $request): array
+    {
+        $account = $this->guard->currentAccount();
+        $isAjax = $request->isJson() || str_contains((string) $request->header('Accept'), 'application/json');
+        if ($account === null || $account->role !== 'admin') {
+            return $isAjax
+                ? $this->jsonResponse(403, ['error' => ['code' => 'FORBIDDEN', 'message' => 'Admin authorization required.']])
+                : $this->redirect('/login');
+        }
+
+        $input = $request->input();
+        $csrf = $request->header('X-CSRF-Token') ?? ($input['csrf_token'] ?? ($_POST['csrf_token'] ?? null));
+        if (!$this->sessions->validateCsrfToken($csrf)) {
+            return $isAjax
+                ? $this->jsonResponse(403, ['error' => ['code' => 'CSRF_INVALID', 'message' => 'Security token invalid or expired.']])
+                : $this->redirect('/admin/dashboard?notice_error=' . urlencode('Security token expired. Please try again.') . '#admin-notices');
+        }
+
+        $title = (string) ($input['title'] ?? $_POST['title'] ?? '');
+        $body = (string) ($input['body'] ?? $_POST['body'] ?? '');
+        $severity = (string) ($input['severity'] ?? $_POST['severity'] ?? 'info');
+        $audience = (string) ($input['audience'] ?? $_POST['audience'] ?? 'all');
+        $isPinned = !empty($input['is_pinned'] ?? $_POST['is_pinned'] ?? false);
+        $expiresAt = isset($input['expires_at']) ? (string) $input['expires_at'] : (isset($_POST['expires_at']) ? (string) $_POST['expires_at'] : null);
+
+        try {
+            $notice = $this->adminNoticeRepo()->createNotice(
+                $account->id,
+                $title,
+                $body,
+                $severity,
+                $audience,
+                $isPinned,
+                $expiresAt
+            );
+        } catch (\InvalidArgumentException $e) {
+            return $isAjax
+                ? $this->jsonResponse(422, ['error' => ['code' => 'VALIDATION_ERROR', 'message' => $e->getMessage()]])
+                : $this->redirect('/admin/dashboard?notice_error=' . urlencode($e->getMessage()) . '#admin-notices');
+        }
+
+        if ($isAjax) {
+            return $this->jsonResponse(201, ['data' => ['notice' => $notice]]);
+        }
+        $returnTo = (string) ($input['return_to'] ?? $_POST['return_to'] ?? '');
+        if ($returnTo === '/') {
+            return $this->redirect('/?notice_posted=1');
+        }
+        return $this->redirect('/admin/dashboard?notice_posted=1#admin-notices');
+    }
+
+    /** @return array{status: int, type: string, body: string} */
+    public function adminToggleNotice(Request $request, int $id): array
+    {
+        $account = $this->guard->currentAccount();
+        if ($account === null || $account->role !== 'admin') {
+            return $this->redirect('/login');
+        }
+        $csrf = $request->header('X-CSRF-Token') ?? ($_POST['csrf_token'] ?? null);
+        if (!$this->sessions->validateCsrfToken($csrf)) {
+            return $this->redirect('/admin/dashboard#admin-notices');
+        }
+        $this->adminNoticeRepo()->toggleActive($id, $account->id);
+        return $this->redirect('/admin/dashboard?notice_updated=1#admin-notices');
+    }
+
+    /** @return array{status: int, type: string, body: string} */
+    public function adminPinNotice(Request $request, int $id): array
+    {
+        $account = $this->guard->currentAccount();
+        if ($account === null || $account->role !== 'admin') {
+            return $this->redirect('/login');
+        }
+        $csrf = $request->header('X-CSRF-Token') ?? ($_POST['csrf_token'] ?? null);
+        if (!$this->sessions->validateCsrfToken($csrf)) {
+            return $this->redirect('/admin/dashboard#admin-notices');
+        }
+        $this->adminNoticeRepo()->togglePinned($id, $account->id);
+        return $this->redirect('/admin/dashboard?notice_updated=1#admin-notices');
+    }
+
+    /** @return array{status: int, type: string, body: string} */
+    public function adminDeleteNotice(Request $request, int $id): array
+    {
+        $account = $this->guard->currentAccount();
+        if ($account === null || $account->role !== 'admin') {
+            return $this->redirect('/login');
+        }
+        $csrf = $request->header('X-CSRF-Token') ?? ($_POST['csrf_token'] ?? null);
+        if (!$this->sessions->validateCsrfToken($csrf)) {
+            return $this->redirect('/admin/dashboard#admin-notices');
+        }
+        $this->adminNoticeRepo()->deleteNotice($id, $account->id);
+        return $this->redirect('/admin/dashboard?notice_updated=1#admin-notices');
+    }
+
+    /** @return array{status: int, type: string, body: string} */
     public function adminCategories(Request $request): array
     {
         $account = $this->guard->currentAccount();
@@ -1433,15 +1588,218 @@ final class WebController
             return $this->redirect('/login');
         }
 
-        $usersList = $this->adminUsers->listAuthors(1, 50);
+        $search = trim((string) ($request->query('q') ?? $_GET['q'] ?? ''));
+        $roleFilter = trim((string) ($request->query('role') ?? $_GET['role'] ?? ''));
+        $statusFilter = trim((string) ($request->query('status') ?? $_GET['status'] ?? ''));
+
+        $usersList = $this->adminUsers->listAllUsersForAdmin($search, $roleFilter, $statusFilter, 1, 100);
 
         return $this->render('admin_users', [
-            'pageTitle' => 'Author Accounts',
-            'metaDescription' => 'Manage author accounts, permissions, and administrative access on Infinity Blog.',
+            'pageTitle' => 'Users & Profiles Management',
+            'metaDescription' => 'Manage user accounts, inspect profiles, permissions, and administrative access on Infinity Blog.',
             'activeNav' => 'users',
             'users' => $usersList['users'],
             'totalUsers' => $usersList['total'],
+            'searchQuery' => $search,
+            'roleFilter' => $roleFilter,
+            'statusFilter' => $statusFilter,
+            'currentAdminId' => $account->id,
         ]);
+    }
+
+    /** @return array{status: int, type: string, body: string} */
+    public function adminUserDetail(Request $request, int $userId): array
+    {
+        $account = $this->guard->currentAccount();
+        if ($account === null || $account->role !== 'admin') {
+            return $this->redirect('/login?redirect=' . urlencode('/admin/users/' . $userId . '/view'));
+        }
+
+        $target = $this->adminUsers->findUserForAdminDetail($userId);
+        if ($target === null) {
+            return $this->notFound('The requested user account was not found.');
+        }
+
+        $pdo = $this->users->getPdo();
+        $userPosts = $this->posts->listForAuthor($userId, [], 1, 15)['posts'] ?? [];
+        $joinedGroups = $this->community !== null ? $this->community->getUserJoinedRooms($userId) : [];
+
+        $userComments = [];
+        try {
+            $cStmt = $pdo->prepare(
+                'SELECT c.id, c.post_id, c.content, c.created_at, p.title AS post_title ' .
+                'FROM article_comments c LEFT JOIN posts p ON p.id = c.post_id ' .
+                'WHERE c.user_id = :uid ORDER BY c.id DESC LIMIT 10'
+            );
+            $cStmt->execute([':uid' => $userId]);
+            $userComments = $cStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+        } catch (\Throwable) {
+        }
+
+        $userAuditLogs = [];
+        try {
+            $aStmt = $pdo->prepare(
+                'SELECT id, action, entity_type, entity_id, created_at FROM audit_logs ' .
+                'WHERE actor_user_id = :uid OR (entity_type = \'user\' AND entity_id = :uid2) ' .
+                'ORDER BY id DESC LIMIT 15'
+            );
+            $aStmt->execute([':uid' => $userId, ':uid2' => $userId]);
+            $userAuditLogs = $aStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+        } catch (\Throwable) {
+        }
+
+        $followerCount = $this->follows !== null ? $this->follows->getFollowerCount($userId) : 0;
+        $followingCount = $this->follows !== null ? $this->follows->getFollowingCount($userId) : 0;
+
+        return $this->render('admin_user_detail', [
+            'pageTitle' => ($target['display_name'] ?: $target['username']) . ' — Admin User Inspector',
+            'metaDescription' => 'Full administrative inspection of user profile, permissions, groups, and activity.',
+            'activeNav' => 'users',
+            'targetUser' => $target,
+            'userPosts' => $userPosts,
+            'joinedGroups' => $joinedGroups,
+            'userComments' => $userComments,
+            'userAuditLogs' => $userAuditLogs,
+            'followerCount' => $followerCount,
+            'followingCount' => $followingCount,
+            'currentAdminId' => $account->id,
+            'roleUpdated' => (($_GET['role_updated'] ?? '') === '1'),
+            'roleError' => isset($_GET['role_error']) ? (string) $_GET['role_error'] : '',
+        ]);
+    }
+
+    /** @return array{status: int, type: string, body: string} */
+    public function adminUpdateUserRole(Request $request, int $userId): array
+    {
+        $account = $this->guard->currentAccount();
+        if ($account === null || $account->role !== 'admin') {
+            return $this->redirect('/login');
+        }
+        $csrf = $request->header('X-CSRF-Token') ?? ($_POST['csrf_token'] ?? null);
+        if (!$this->sessions->validateCsrfToken($csrf)) {
+            return $this->redirect('/admin/users/' . $userId . '/view?role_error=' . urlencode('Invalid security token.'));
+        }
+        $role = trim((string) ($_POST['role'] ?? ''));
+        try {
+            $this->adminUsers->setRole($userId, $role, $account->id);
+            return $this->redirect('/admin/users/' . $userId . '/view?role_updated=1');
+        } catch (\Throwable $e) {
+            return $this->redirect('/admin/users/' . $userId . '/view?role_error=' . urlencode($e->getMessage()));
+        }
+    }
+
+    /** @return array{status: int, type: string, body: string} */
+    public function adminCommunities(Request $request): array
+    {
+        $account = $this->guard->currentAccount();
+        if ($account === null || $account->role !== 'admin') {
+            return $this->redirect('/login?redirect=' . urlencode('/admin/communities-page'));
+        }
+
+        if ($this->community !== null) {
+            $this->community->ensureCategoryChatRooms();
+        }
+        $rooms = $this->community !== null ? $this->community->getAllChatRoomsForAdmin() : [];
+        $categories = $this->categories->listActive();
+
+        $inspectSlug = trim((string) ($request->query('inspect') ?? $_GET['inspect'] ?? ''));
+        $inspectedRoom = null;
+        $inspectedMembers = [];
+        if ($inspectSlug !== '' && $this->community !== null) {
+            $inspectedRoom = $this->community->getChatRoomBySlug($inspectSlug);
+            if ($inspectedRoom !== null) {
+                $inspectedMembers = $this->community->getRoomMembers((int) $inspectedRoom['id'], 200);
+            }
+        } elseif (!empty($rooms) && $this->community !== null) {
+            // Default inspect the first group with members (or first group) so admins immediately see member data
+            $firstWithMembers = $rooms[0];
+            foreach ($rooms as $r) {
+                if ((int) ($r['member_count'] ?? 0) > 0) {
+                    $firstWithMembers = $r;
+                    break;
+                }
+            }
+            $inspectedRoom = $firstWithMembers;
+            $inspectedMembers = $this->community->getRoomMembers((int) $firstWithMembers['id'], 200);
+        }
+
+        return $this->render('admin_communities', [
+            'pageTitle' => 'Groups & Members Management — Admin',
+            'metaDescription' => 'Full administrative control over all community groups, members, and live chat rooms.',
+            'activeNav' => 'admin_communities',
+            'rooms' => $rooms,
+            'categories' => $categories,
+            'inspectedRoom' => $inspectedRoom,
+            'inspectedMembers' => $inspectedMembers,
+            'groupCreated' => (($_GET['created'] ?? '') === '1'),
+            'groupUpdated' => (($_GET['updated'] ?? '') === '1'),
+            'groupError' => isset($_GET['error']) ? (string) $_GET['error'] : '',
+        ]);
+    }
+
+    /** @return array{status: int, type: string, body: string} */
+    public function adminCreateCommunity(Request $request): array
+    {
+        $account = $this->guard->currentAccount();
+        if ($account === null || $account->role !== 'admin') {
+            return $this->redirect('/login');
+        }
+        $csrf = $request->header('X-CSRF-Token') ?? ($_POST['csrf_token'] ?? null);
+        if (!$this->sessions->validateCsrfToken($csrf)) {
+            return $this->redirect('/admin/communities-page?error=' . urlencode('Security token invalid.'));
+        }
+        $name = trim((string) ($_POST['name'] ?? ''));
+        $description = trim((string) ($_POST['description'] ?? ''));
+        $catId = !empty($_POST['category_id']) ? (int) $_POST['category_id'] : null;
+
+        if ($name === '' || mb_strlen($name) > 100 || $this->community === null) {
+            return $this->redirect('/admin/communities-page?error=' . urlencode('Group name must be between 1 and 100 characters.'));
+        }
+
+        $slug = strtolower(trim((string) preg_replace('/[^a-zA-Z0-9]+/', '-', $name), '-'));
+        if ($slug === '') {
+            $slug = 'group-' . time();
+        }
+        if ($this->community->getChatRoomBySlug($slug) !== null) {
+            $slug .= '-' . substr(md5((string) microtime(true)), 0, 4);
+        }
+
+        $this->community->createChatRoom($name, $slug, $description !== '' ? $description : null, $catId, $account->id);
+        return $this->redirect('/admin/communities-page?created=1&inspect=' . urlencode($slug));
+    }
+
+    /** @return array{status: int, type: string, body: string} */
+    public function adminToggleCommunity(Request $request, int $roomId): array
+    {
+        $account = $this->guard->currentAccount();
+        if ($account === null || $account->role !== 'admin') {
+            return $this->redirect('/login');
+        }
+        $csrf = $request->header('X-CSRF-Token') ?? ($_POST['csrf_token'] ?? null);
+        if (!$this->sessions->validateCsrfToken($csrf) || $this->community === null) {
+            return $this->redirect('/admin/communities-page');
+        }
+        $this->community->toggleRoomActive($roomId);
+        return $this->redirect('/admin/communities-page?updated=1');
+    }
+
+    /** @return array{status: int, type: string, body: string} */
+    public function adminRemoveCommunityMember(Request $request, int $roomId, int $userId): array
+    {
+        $account = $this->guard->currentAccount();
+        if ($account === null || $account->role !== 'admin') {
+            return $this->redirect('/login');
+        }
+        $csrf = $request->header('X-CSRF-Token') ?? ($_POST['csrf_token'] ?? null);
+        if (!$this->sessions->validateCsrfToken($csrf) || $this->community === null) {
+            return $this->redirect('/admin/communities-page');
+        }
+        $this->community->removeMemberFromRoom($roomId, $userId);
+        $returnTo = trim((string) ($_POST['return_to'] ?? ''));
+        if (str_starts_with($returnTo, '/community/') || str_starts_with($returnTo, '/chat/') || str_starts_with($returnTo, '/admin/')) {
+            return $this->redirect($returnTo);
+        }
+        return $this->redirect('/admin/communities-page?updated=1');
     }
 
     /** @return array{status: int, type: string, body: string} */
@@ -1521,7 +1879,8 @@ final class WebController
         $status = isset($_GET['status']) && $_GET['status'] !== '' ? (string) $_GET['status'] : null;
         $reason = isset($_GET['reason']) && $_GET['reason'] !== '' ? (string) $_GET['reason'] : null;
         $search = isset($_GET['search']) && trim((string) $_GET['search']) !== '' ? trim((string) $_GET['search']) : null;
-        $viewMode = ($_GET['view'] ?? 'grouped') === 'list' ? 'list' : 'grouped';
+        $rawView = (string) ($_GET['view'] ?? 'grouped');
+        $viewMode = in_array($rawView, ['grouped', 'list', 'community'], true) ? $rawView : 'grouped';
 
         $filters = [];
         if ($status !== null) $filters['status'] = $status;
@@ -1530,21 +1889,38 @@ final class WebController
 
         $reportsData = [];
         $groupedData = [];
+        $reviewReports = [];
+        $commentReports = [];
+        $userReports = [];
         $stats = ['pending' => 0, 'under_review' => 0, 'dismissed' => 0, 'action_taken' => 0, 'total' => 0];
 
         if ($this->postReports !== null) {
             $stats = $this->postReports->getModerationStats();
             if ($viewMode === 'list') {
                 $reportsData = $this->postReports->listReports($filters, $page, 20);
-            } else {
+            } elseif ($viewMode === 'grouped') {
                 $groupedData = $this->postReports->getReportsGroupedByPost($filters, $page, 15);
             }
         }
 
+        if ($viewMode === 'community') {
+            if ($this->reviews !== null) {
+                $revRes = $this->reviews->listReports(1, 50, $status);
+                $reviewReports = $revRes['reports'] ?? [];
+            }
+            if ($this->community !== null) {
+                $commentReports = $this->community->listCommentReports(50);
+                $userReports = $this->community->listUserReports(50);
+            }
+        }
+
+        $queueCounts = $this->adminDashboardService()->getModerationQueue();
+
         return $this->render('admin_reported_posts', [
-            'pageTitle' => 'Reported Posts Moderation',
+            'pageTitle' => 'Reported Posts & Safety Moderation',
             'metaDescription' => 'Review user reports, take moderation action, and enforce community content policies.',
             'activeNav' => 'reported_posts',
+            'adminNavQueue' => $queueCounts,
             'viewMode' => $viewMode,
             'statusFilter' => $status ?? '',
             'reasonFilter' => $reason ?? '',
@@ -1552,11 +1928,41 @@ final class WebController
             'stats' => $stats,
             'groupedPosts' => $groupedData['posts'] ?? [],
             'reportsList' => $reportsData['reports'] ?? [],
+            'reviewReports' => $reviewReports,
+            'commentReports' => $commentReports,
+            'userReports' => $userReports,
             'total' => $viewMode === 'list' ? ($reportsData['total'] ?? 0) : ($groupedData['total'] ?? 0),
             'currentPage' => $page,
             'totalPages' => $viewMode === 'list' ? ($reportsData['total_pages'] ?? 1) : ($groupedData['total_pages'] ?? 1),
             'allowedReasons' => PostReportRepository::ALLOWED_REASONS,
         ]);
+    }
+
+    /** @return array{status: int, type: string, body: string} */
+    public function adminUpdateCommunityReportStatus(Request $request, string $type, int $id): array
+    {
+        $account = $this->guard->currentAccount();
+        if ($account === null || $account->role !== 'admin') {
+            return $this->redirect('/login');
+        }
+
+        $token = $_POST['csrf_token'] ?? '';
+        if (!$this->sessions->validateCsrfToken(is_string($token) ? $token : null)) {
+            return $this->redirect('/admin/reported-posts-page?view=community');
+        }
+
+        $status = trim((string) ($_POST['status'] ?? 'action_taken'));
+        $action = trim((string) ($_POST['action'] ?? ''));
+
+        if ($type === 'review' && $this->reviews !== null) {
+            $this->reviews->updateReportStatus($id, $status);
+        } elseif ($type === 'comment' && $this->community !== null) {
+            $this->community->updateCommentReportStatus($id, $status, $action === 'hide_comment');
+        } elseif ($type === 'user' && $this->community !== null) {
+            $this->community->updateUserReportStatus($id, $status);
+        }
+
+        return $this->redirect('/admin/reported-posts-page?view=community');
     }
 
     /** @return array{status: int, type: string, body: string} */
@@ -2536,6 +2942,9 @@ final class WebController
         $data['editorialEmail'] = filter_var(getenv('CONTACT_EDITORIAL_EMAIL') ?: null, FILTER_VALIDATE_EMAIL) ?: null;
         $data['gaMeasurementId'] = $this->seo->getGaMeasurementId();
         $data['gscVerificationCode'] = $this->seo->getGscVerificationCode();
+        if ($currentUser !== null && ($currentUser['role'] ?? '') === 'admin' && str_starts_with($template, 'admin_') && !isset($data['adminNavQueue'])) {
+            $data['adminNavQueue'] = $this->adminDashboardService()->getModerationQueue();
+        }
 
         $httpStatusCode = $status;
         extract($data);
@@ -2553,6 +2962,22 @@ final class WebController
             'type' => 'text/html; charset=utf-8',
             'body' => (string) $html,
         ];
+    }
+
+    private function adminDashboardService(): AdminDashboardService
+    {
+        if ($this->adminDashboard === null) {
+            $this->adminDashboard = new AdminDashboardService($this->users->getPdo(), $this->config);
+        }
+        return $this->adminDashboard;
+    }
+
+    private function adminNoticeRepo(): AdminNoticeRepository
+    {
+        if ($this->adminNotices === null) {
+            $this->adminNotices = new AdminNoticeRepository($this->users->getPdo());
+        }
+        return $this->adminNotices;
     }
 
     /** @return array{status: int, type: string, body: string} */
@@ -2681,7 +3106,12 @@ final class WebController
             $this->community->ensureCategoryChatRooms();
         }
 
-        $rooms = $this->community !== null ? $this->community->getChatRooms() : [];
+        $rooms = [];
+        if ($this->community !== null) {
+            $rooms = ($this->guard->currentAccount()?->role === 'admin')
+                ? $this->community->getAllChatRoomsForAdmin()
+                : $this->community->getChatRooms();
+        }
         if (empty($rooms) && $this->community !== null) {
             $adminId = $this->users->findFirstAdminId();
             if ($adminId !== null) {
@@ -2696,10 +3126,11 @@ final class WebController
             }
         }
 
+        $isAdminViewer = $account->role === 'admin';
         $activeRoom = null;
         if ($slug !== null && trim($slug) !== '') {
             $activeRoom = $this->community?->getChatRoomBySlug(trim($slug));
-            if ($activeRoom !== null && empty($activeRoom['is_active'])) {
+            if ($activeRoom !== null && !$isAdminViewer && empty($activeRoom['is_active'])) {
                 $activeRoom = null;
             }
         }
@@ -2710,10 +3141,12 @@ final class WebController
         $messages = [];
         $isMember = false;
         $memberCount = 0;
+        $members = [];
         if ($activeRoom !== null && $this->community !== null) {
             $messages = $this->community->getChatMessages((int) $activeRoom['id'], 50, null, $account->id);
             $memberCount = $this->community->getRoomMemberCount((int) $activeRoom['id']);
-            $isMember = $this->community->isMember((int) $activeRoom['id'], $account->id);
+            $isMember = $isAdminViewer || $this->community->isMember((int) $activeRoom['id'], $account->id);
+            $members = $this->community->getRoomMembers((int) $activeRoom['id'], 200);
         }
 
         $res = $this->render('chat', [
@@ -2724,7 +3157,9 @@ final class WebController
             'activeRoom' => $activeRoom,
             'messages' => $messages,
             'isMember' => $isMember,
+            'isAdminViewer' => $isAdminViewer,
             'memberCount' => $memberCount,
+            'members' => $members,
             'currentUser' => [
                 'id' => $account->id,
                 'username' => $account->username,
@@ -2853,6 +3288,9 @@ final class WebController
         $account = $this->guard->currentAccount();
         if ($account === null) {
             return $this->jsonResponse(401, ['error' => ['code' => 'UNAUTHENTICATED', 'message' => 'Please sign in to share a post.']]);
+        }
+        if ($account->role === 'admin') {
+            return $this->jsonResponse(403, ['error' => ['code' => 'ADMIN_NOTICE_ONLY', 'message' => 'Administrators can only publish official notices, not articles, discussions, questions, or photos.']]);
         }
 
         $input = $request->input();
@@ -3041,8 +3479,16 @@ final class WebController
     public function ebooksUpload(Request $request): array
     {
         $account = $this->guard->currentAccount();
+        if ($account !== null && $account->role === 'admin') {
+            return $this->redirect('/admin/dashboard?notice_only=1#admin-notices');
+        }
         $categories = $this->categories->listActive();
-        $rooms = $this->community !== null ? $this->community->getChatRooms() : [];
+        $rooms = [];
+        if ($this->community !== null) {
+            $rooms = ($this->guard->currentAccount()?->role === 'admin')
+                ? $this->community->getAllChatRoomsForAdmin()
+                : $this->community->getChatRooms();
+        }
 
         $submitted = isset($_GET['submitted']) && $_GET['submitted'] === '1';
         $submissionRef = isset($_GET['ref']) ? trim(strip_tags((string) $_GET['ref'])) : null;
@@ -3067,6 +3513,12 @@ final class WebController
     {
         $account = $this->guard->currentAccount();
         $isAjax = $request->isJson() || str_contains((string) $request->header('Accept'), 'application/json');
+        if ($account !== null && $account->role === 'admin') {
+            if ($isAjax) {
+                return $this->jsonResponse(403, ['error' => ['code' => 'ADMIN_NOTICE_ONLY', 'message' => 'Administrators can only publish official notices, not upload eBooks.']]);
+            }
+            return $this->redirect('/admin/dashboard?notice_only=1#admin-notices');
+        }
 
         // Anti-abuse Honeypot verification (empty field for humans, filled by bots)
         $honeypot = trim((string) ($request->post('website_hp') ?? $_POST['website_hp'] ?? ''));
@@ -3105,7 +3557,12 @@ final class WebController
                 return $this->jsonResponse(403, ['error' => 'Invalid or expired CSRF token. Please refresh the page and try again.']);
             }
             $categories = $this->categories->listActive();
-            $rooms = $this->community !== null ? $this->community->getChatRooms() : [];
+            $rooms = [];
+        if ($this->community !== null) {
+            $rooms = ($this->guard->currentAccount()?->role === 'admin')
+                ? $this->community->getAllChatRoomsForAdmin()
+                : $this->community->getChatRooms();
+        }
             return $this->render('ebooks_upload', [
                 'pageTitle' => 'Upload an eBook — Community Library',
                 'metaDescription' => 'Share a digital book with the Infinity Blog community.',
@@ -3175,7 +3632,12 @@ final class WebController
                 return $this->jsonResponse(422, ['errors' => $errors]);
             }
             $categories = $this->categories->listActive();
-            $rooms = $this->community !== null ? $this->community->getChatRooms() : [];
+            $rooms = [];
+        if ($this->community !== null) {
+            $rooms = ($this->guard->currentAccount()?->role === 'admin')
+                ? $this->community->getAllChatRoomsForAdmin()
+                : $this->community->getChatRooms();
+        }
             return $this->render('ebooks_upload', [
                 'pageTitle' => 'Upload an eBook — Community Library',
                 'metaDescription' => 'Share a digital book with the Infinity Blog community.',
@@ -3245,7 +3707,12 @@ final class WebController
                 return $this->jsonResponse(422, ['errors' => $e->getErrors()]);
             }
             $categories = $this->categories->listActive();
-            $rooms = $this->community !== null ? $this->community->getChatRooms() : [];
+            $rooms = [];
+        if ($this->community !== null) {
+            $rooms = ($this->guard->currentAccount()?->role === 'admin')
+                ? $this->community->getAllChatRoomsForAdmin()
+                : $this->community->getChatRooms();
+        }
             return $this->render('ebooks_upload', [
                 'pageTitle' => 'Upload an eBook — Community Library',
                 'metaDescription' => 'Share a digital book with the Infinity Blog community.',
@@ -3264,7 +3731,12 @@ final class WebController
                 return $this->jsonResponse(500, ['error' => 'An error occurred while saving your eBook: ' . $e->getMessage()]);
             }
             $categories = $this->categories->listActive();
-            $rooms = $this->community !== null ? $this->community->getChatRooms() : [];
+            $rooms = [];
+        if ($this->community !== null) {
+            $rooms = ($this->guard->currentAccount()?->role === 'admin')
+                ? $this->community->getAllChatRoomsForAdmin()
+                : $this->community->getChatRooms();
+        }
             return $this->render('ebooks_upload', [
                 'pageTitle' => 'Upload an eBook — Community Library',
                 'metaDescription' => 'Share a digital book with the Infinity Blog community.',
@@ -3535,7 +4007,7 @@ final class WebController
             return $this->jsonResponse(401, ['error' => 'Authentication required to save reading progress.']);
         }
 
-        $input = $request->body();
+        $input = $request->input();
         if (empty($input) && !empty($_POST)) {
             $input = $_POST;
         }
@@ -3584,9 +4056,15 @@ final class WebController
             return $this->jsonResponse(401, ['error' => 'Authentication required to report an eBook.']);
         }
 
-        $input = $request->body();
+        $input = $request->input();
         if (empty($input) && !empty($_POST)) {
             $input = $_POST;
+        }
+
+        $csrfToken = $request->header('X-CSRF-Token')
+            ?? (isset($input['csrf_token']) && is_string($input['csrf_token']) ? $input['csrf_token'] : null);
+        if (!$this->sessions->validateCsrfToken($csrfToken)) {
+            return $this->jsonResponse(403, ['error' => 'Security verification failed. Please refresh and try again.']);
         }
 
         $reason = trim((string) ($input['reason'] ?? ''));
@@ -3597,12 +4075,24 @@ final class WebController
         }
 
         $report = $this->ebooks->createReport($id, $account->id, $reason, $explanation !== '' ? $explanation : null);
+        $status = (string) ($report['status'] ?? 'error');
 
-        return $this->jsonResponse(201, [
-            'success' => true,
-            'message' => 'Thank you for your report. Our moderation team has been notified.',
-            'report_id' => $report['id'],
-        ]);
+        return match ($status) {
+            'success' => $this->jsonResponse(201, [
+                'success' => true,
+                'message' => $report['message'],
+                'report_id' => $report['id'] ?? ($report['report_id'] ?? null),
+            ]),
+            'already_reported' => $this->jsonResponse(200, [
+                'success' => true,
+                'duplicate' => true,
+                'message' => $report['message'],
+            ]),
+            'forbidden' => $this->jsonResponse(403, ['error' => $report['message']]),
+            'not_found' => $this->jsonResponse(404, ['error' => $report['message']]),
+            'invalid_reason' => $this->jsonResponse(422, ['error' => $report['message']]),
+            default => $this->jsonResponse(500, ['error' => 'Unable to submit eBook report right now.']),
+        };
     }
 
     /** @return array{status: int, type: string, body: string} */
@@ -3685,7 +4175,7 @@ final class WebController
             return $this->jsonResponse(403, ['error' => 'Admin authorization required.']);
         }
 
-        $input = $request->body();
+        $input = $request->input();
         if (empty($input) && !empty($_POST)) {
             $input = $_POST;
         }

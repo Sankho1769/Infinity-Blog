@@ -461,7 +461,8 @@ $isForgotActive = ($authMode === 'forgot');
         mobileWelcomeText.textContent = 'Hello, Friend! Register to join Infinity Blog.';
       }
       if (updateHistory && window.history && window.history.pushState) {
-        window.history.pushState({ mode: 'signup' }, '', '/register');
+        const basePath = window.APP_BASE_PATH || '';
+        window.history.pushState({ mode: 'signup' }, '', (basePath || '') + '/register');
         document.title = 'Create Account — Infinity Blog';
       }
       const firstInput = document.getElementById('display_name');
@@ -482,7 +483,8 @@ $isForgotActive = ($authMode === 'forgot');
         mobileWelcomeText.textContent = 'Welcome back! Sign in to your account.';
       }
       if (updateHistory && window.history && window.history.pushState) {
-        window.history.pushState({ mode: 'signin' }, '', '/login');
+        const basePath = window.APP_BASE_PATH || '';
+        window.history.pushState({ mode: 'signin' }, '', (basePath || '') + '/login');
         document.title = 'Sign In — Infinity Blog';
       }
       const firstInput = document.getElementById('identifier');
@@ -513,7 +515,7 @@ $isForgotActive = ($authMode === 'forgot');
     // Handle Browser Back / Forward buttons
     window.addEventListener('popstate', (e) => {
       const path = window.location.pathname;
-      if (path === '/register' || window.location.hash === '#register' || e.state?.mode === 'signup') {
+      if (path === '/register' || path.endsWith('/register') || window.location.hash === '#register' || e.state?.mode === 'signup') {
         switchToSignUp(false);
       } else {
         switchToSignIn(false);
@@ -668,19 +670,63 @@ $isForgotActive = ($authMode === 'forgot');
 
     let isLoginSubmitting = false;
 
+    function showLoginError(msg) {
+      const box = document.getElementById('login-error-alert');
+      if (box) {
+        box.textContent = msg;
+        box.style.display = 'flex';
+        box.classList.remove('alert-shake');
+        void box.offsetWidth;
+        box.classList.add('alert-shake');
+        box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      const pwd = document.getElementById('password');
+      if (pwd) {
+        pwd.setAttribute('aria-invalid', 'true');
+        const wrapper = pwd.closest('.input-with-icon');
+        if (wrapper) {
+          wrapper.classList.remove('input-shake');
+          void wrapper.offsetWidth;
+          wrapper.classList.add('has-error', 'input-shake');
+        }
+      }
+    }
+
+    function clearLoginError() {
+      const box = document.getElementById('login-error-alert');
+      if (box) box.style.display = 'none';
+      const pwd = document.getElementById('password');
+      if (pwd) {
+        pwd.removeAttribute('aria-invalid');
+        const wrapper = pwd.closest('.input-with-icon');
+        if (wrapper) wrapper.classList.remove('has-error', 'input-shake');
+      }
+    }
+
+    ['identifier', 'password'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('input', clearLoginError);
+      }
+    });
+
     if (loginForm) {
       loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (isLoginSubmitting) return;
 
-        loginErrorBox.style.display = 'none';
+        clearLoginError();
 
         const identifier = document.getElementById('identifier')?.value.trim();
         const password = document.getElementById('password')?.value;
 
         if (!identifier || !password) {
-          loginErrorBox.textContent = 'Please enter both your login identifier and password.';
-          loginErrorBox.style.display = 'flex';
+          showLoginError('Please enter both your login identifier and password.');
+          if (!identifier) {
+            document.getElementById('identifier')?.focus();
+          } else {
+            document.getElementById('password')?.focus();
+          }
           return;
         }
 
@@ -698,7 +744,7 @@ $isForgotActive = ($authMode === 'forgot');
               'Accept': 'application/json',
               'X-CSRF-Token': csrf
             },
-            body: JSON.stringify({ identifier, password })
+            body: JSON.stringify({ identifier, password, csrf_token: csrf })
           });
 
           const contentType = res.headers.get('content-type') || '';
@@ -713,14 +759,13 @@ $isForgotActive = ($authMode === 'forgot');
               challengeMaskedEmail.textContent = data.data.masked_email;
               if (data.data.csrf_token) syncAllCsrfTokens(data.data.csrf_token);
 
-              if (data.data.delivery_status === 'BLOCKED') {
+              if (data.data.dev_code) {
                 challengeDeliveryNotice.style.display = 'block';
-                if (data.data.dev_code) {
-                  challengeDeliveryText.textContent = 'Notice: Email delivery is unconfigured. Development code: ' + data.data.dev_code;
-                  challengeCodeInput.value = data.data.dev_code;
-                } else {
-                  challengeDeliveryText.textContent = 'Notice: Email delivery is simulated in this environment.';
-                }
+                challengeDeliveryText.textContent = 'Notice: Verification code: ' + data.data.dev_code;
+                challengeCodeInput.value = data.data.dev_code;
+              } else if (data.data.delivery_status === 'BLOCKED') {
+                challengeDeliveryNotice.style.display = 'block';
+                challengeDeliveryText.textContent = 'Notice: Email delivery is simulated in this environment.';
               } else {
                 challengeDeliveryNotice.style.display = 'none';
               }
@@ -734,28 +779,21 @@ $isForgotActive = ($authMode === 'forgot');
               return;
             }
           } else if (res.status === 401) {
-            loginErrorBox.textContent = data?.error?.message || 'The login identifier or password is invalid.';
-            loginErrorBox.style.display = 'flex';
+            showLoginError(data?.error?.message || 'The login identifier or password is invalid.');
           } else if (res.status === 403) {
-            loginErrorBox.textContent = data?.error?.message || 'Security check or session expired. Please refresh the page and try again.';
-            loginErrorBox.style.display = 'flex';
+            showLoginError(data?.error?.message || 'Security check or session expired. Please refresh the page and try again.');
             getCsrfToken().then(syncAllCsrfTokens);
           } else if (res.status === 422) {
-            loginErrorBox.textContent = data?.error?.message || 'Please check your login credentials and try again.';
-            loginErrorBox.style.display = 'flex';
+            showLoginError(data?.error?.message || 'Please check your login credentials and try again.');
           } else if (res.status === 429) {
-            loginErrorBox.textContent = data?.error?.message || 'Too many failed login attempts. Please try again later.';
-            loginErrorBox.style.display = 'flex';
+            showLoginError(data?.error?.message || 'Too many failed login attempts. Please try again later.');
           } else if (res.status >= 500) {
-            loginErrorBox.textContent = data?.error?.message || 'A server error occurred. Please try again later.';
-            loginErrorBox.style.display = 'flex';
+            showLoginError(data?.error?.message || 'A server error occurred. Please try again later.');
           } else {
-            loginErrorBox.textContent = data?.error?.message || 'Unable to sign in. Please try again.';
-            loginErrorBox.style.display = 'flex';
+            showLoginError(data?.error?.message || 'Unable to sign in. Please try again.');
           }
         } catch (err) {
-          loginErrorBox.textContent = 'Connection error. Please check your network connection and try again.';
-          loginErrorBox.style.display = 'flex';
+          showLoginError('Connection error. Please check your network connection and try again.');
         } finally {
           if (loginSubmitBtn.textContent !== 'SIGNED IN! REDIRECTING...') {
             loginSubmitBtn.disabled = false;
@@ -939,7 +977,11 @@ $isForgotActive = ($authMode === 'forgot');
       if (input) {
         input.setAttribute('aria-invalid', 'true');
         const wrapper = input.closest('.input-with-icon');
-        if (wrapper) wrapper.classList.add('has-error');
+        if (wrapper) {
+          wrapper.classList.remove('input-shake');
+          void wrapper.offsetWidth;
+          wrapper.classList.add('has-error', 'input-shake');
+        }
       }
     }
 
@@ -953,22 +995,30 @@ $isForgotActive = ($authMode === 'forgot');
       if (input) {
         input.removeAttribute('aria-invalid');
         const wrapper = input.closest('.input-with-icon');
-        if (wrapper) wrapper.classList.remove('has-error');
+        if (wrapper) wrapper.classList.remove('has-error', 'input-shake');
       }
     }
 
     function clearAllRegErrors() {
       ['display_name', 'email', 'phone', 'password', 'confirm_password', 'code'].forEach(clearFieldError);
-      if (regErrorBox) {
-        regErrorBox.style.display = 'none';
-        if (regErrorText) regErrorText.textContent = '';
+      const regBox = document.getElementById('register-error-alert');
+      const regText = document.getElementById('register-error-text');
+      if (regBox) {
+        regBox.style.display = 'none';
+        if (regText) regText.textContent = '';
       }
     }
 
     function showRegGeneralError(msg) {
-      if (regErrorBox && regErrorText) {
-        regErrorText.textContent = msg;
-        regErrorBox.style.display = 'flex';
+      const regBox = document.getElementById('register-error-alert');
+      const regText = document.getElementById('register-error-text');
+      if (regBox && regText) {
+        regText.textContent = msg;
+        regBox.style.display = 'flex';
+        regBox.classList.remove('alert-shake');
+        void regBox.offsetWidth;
+        regBox.classList.add('alert-shake');
+        regBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
     }
 
@@ -1099,9 +1149,10 @@ $isForgotActive = ($authMode === 'forgot');
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), 20000);
 
+          const basePath = window.APP_BASE_PATH || '';
           let res;
           try {
-            res = await fetch('/auth/register', {
+            res = await fetch(basePath + '/auth/register', {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -1124,7 +1175,7 @@ $isForgotActive = ($authMode === 'forgot');
             syncAllCsrfTokens(data.data.csrf_token);
 
             if (data.data.challenge_required) {
-              if (data.data.delivery_status === 'FAILED') {
+              if (data.data.delivery_status === 'FAILED' && !data.data.dev_code) {
                 restoreRegSubmitBtn();
                 showRegGeneralError(data.data.message || 'Could not send verification code. Please check your email or try again.');
                 return;
@@ -1135,14 +1186,13 @@ $isForgotActive = ($authMode === 'forgot');
                 regChallengeMaskedEmail.textContent = data.data.masked_email || email;
               }
 
-              if (data.data.delivery_status === 'BLOCKED') {
+              if (data.data.dev_code) {
                 regChallengeDeliveryNotice.style.display = 'block';
-                if (data.data.dev_code) {
-                  regChallengeDeliveryText.innerHTML = '⚡ Local Dev Mode: SMTP is unconfigured. Your verification code is: <strong style="font-size: 1.05rem; color: var(--primary-color); font-family: monospace;">' + data.data.dev_code + '</strong>';
-                  regChallengeCodeInput.value = data.data.dev_code;
-                } else {
-                  regChallengeDeliveryText.textContent = 'Notice: Email delivery is simulated in this environment.';
-                }
+                regChallengeDeliveryText.innerHTML = '⚡ Verification code: <strong style="font-size: 1.05rem; color: var(--primary-color); font-family: monospace;">' + data.data.dev_code + '</strong>';
+                regChallengeCodeInput.value = data.data.dev_code;
+              } else if (data.data.delivery_status === 'BLOCKED') {
+                regChallengeDeliveryNotice.style.display = 'block';
+                regChallengeDeliveryText.textContent = 'Notice: Email delivery is simulated in this environment.';
               } else {
                 regChallengeDeliveryNotice.style.display = 'none';
               }
@@ -1152,7 +1202,7 @@ $isForgotActive = ($authMode === 'forgot');
               if (regChallengeCodeInput) regChallengeCodeInput.focus();
             } else {
               regSubmitBtn.textContent = 'ACCOUNT CREATED! REDIRECTING...';
-              window.location.href = '/login?registered=1';
+              window.location.href = basePath + '/login?registered=1';
             }
           } else {
             restoreRegSubmitBtn();
@@ -1199,7 +1249,8 @@ $isForgotActive = ($authMode === 'forgot');
 
         try {
           const csrf = await getCsrfToken();
-          const res = await fetch('/auth/register/verify', {
+          const basePath = window.APP_BASE_PATH || '';
+          const res = await fetch(basePath + '/auth/register/verify', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -1214,7 +1265,7 @@ $isForgotActive = ($authMode === 'forgot');
 
           if (res.ok && data) {
             regChallengeSubmitBtn.textContent = 'VERIFIED! REDIRECTING...';
-            window.location.href = '/login?registered=1';
+            window.location.href = basePath + '/login?registered=1';
           } else {
             const failMsg = data?.error?.message || 'The verification code is incorrect or has expired.';
             setFieldError('code', failMsg);
@@ -1240,7 +1291,8 @@ $isForgotActive = ($authMode === 'forgot');
 
           try {
             const csrf = await getCsrfToken();
-            const res = await fetch('/auth/register/resend', {
+            const basePath = window.APP_BASE_PATH || '';
+            const res = await fetch(basePath + '/auth/register/resend', {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -1257,7 +1309,7 @@ $isForgotActive = ($authMode === 'forgot');
               syncAllCsrfTokens(data.data?.csrf_token);
               if (data.data?.dev_code) {
                 regChallengeDeliveryNotice.style.display = 'block';
-                regChallengeDeliveryText.innerHTML = '⚡ Local Dev Mode: A new verification code was generated: <strong style="font-size: 1.05rem; color: var(--primary-color); font-family: monospace;">' + data.data.dev_code + '</strong>';
+                regChallengeDeliveryText.innerHTML = '⚡ Verification code: <strong style="font-size: 1.05rem; color: var(--primary-color); font-family: monospace;">' + data.data.dev_code + '</strong>';
                 regChallengeCodeInput.value = data.data.dev_code;
               }
               regChallengeResendBtn.textContent = 'Code Sent!';

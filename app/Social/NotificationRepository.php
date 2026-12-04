@@ -16,6 +16,30 @@ final class NotificationRepository
     }
 
     /**
+     * Notify all active administrators of moderation events or platform activity.
+     */
+    public function notifyAdmins(?int $actorId, string $type, ?int $referenceId, string $message): int
+    {
+        $sent = 0;
+        try {
+            $stmt = $this->pdo->query("SELECT id FROM users WHERE role = 'admin' AND status = 'active'");
+            if (!$stmt) {
+                return 0;
+            }
+            $adminIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($adminIds as $aid) {
+                $id = (int) $aid;
+                if ($id > 0 && $this->createNotification($id, $actorId, $type, $referenceId, $message) !== null) {
+                    $sent++;
+                }
+            }
+        } catch (Throwable) {
+            return 0;
+        }
+        return $sent;
+    }
+
+    /**
      * Create a notification. Avoids self-notification if actor_id === user_id.
      */
     public function createNotification(
@@ -149,6 +173,11 @@ final class NotificationRepository
             'follow' => $actorUsername !== null && $actorUsername !== '' ? '/authors/' . rawurlencode($actorUsername) : ($actorId !== null ? '/authors/' . $actorId : '/'),
             'score', 'comment', 'mention' => $refId !== null ? '/article/' . $refId : '/',
             'message' => $actorId !== null ? '/messages?user=' . $actorId : '/messages',
+            'post_report' => '/admin/reported-posts-page',
+            'ebook_report' => '/admin/reported-ebooks-page',
+            'review_report' => '/admin/reported-posts-page?view=community#review-reports',
+            'comment_report' => '/admin/reported-posts-page?view=community#comment-reports',
+            'user_report' => '/admin/reported-posts-page?view=community#user-reports',
             default => '/',
         };
     }

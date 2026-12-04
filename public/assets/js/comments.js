@@ -737,13 +737,30 @@
   window.openCommentReportModal = function(commentId) {
     const modal = document.getElementById('commentReportModal');
     const input = document.getElementById('reportCommentId');
+    const fb = document.getElementById('commentReportFeedback');
+    if (fb) {
+      fb.style.display = 'none';
+      fb.textContent = '';
+    }
     if (input) input.value = String(commentId);
-    if (modal) modal.style.display = 'flex';
+    if (modal) {
+      if (modal.parentNode !== document.body) {
+        document.body.appendChild(modal);
+      }
+      modal.style.display = 'flex';
+      modal.classList.add('open');
+      document.body.style.overflow = 'hidden';
+    }
   };
 
-  window.closeCommentReportModal = function() {
+  window.closeCommentReportModal = function(event) {
+    if (event && event.target !== event.currentTarget) return;
     const modal = document.getElementById('commentReportModal');
-    if (modal) modal.style.display = 'none';
+    if (modal) {
+      modal.classList.remove('open');
+      modal.style.display = 'none';
+      document.body.style.overflow = '';
+    }
   };
 
   window.submitCommentReport = async function(event) {
@@ -751,8 +768,14 @@
     const commentId = document.getElementById('reportCommentId')?.value;
     const selectedRadio = document.querySelector('input[name="reportReason"]:checked');
     const reason = selectedRadio ? selectedRadio.value : 'Inappropriate content';
+    const fb = document.getElementById('commentReportFeedback');
+    const submitBtn = document.getElementById('submitReportBtn');
 
     if (!commentId) return;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Submitting...';
+    }
 
     try {
       const resp = await fetch(`/api/comments/${commentId}/report`, {
@@ -770,10 +793,38 @@
         return;
       }
 
-      window.closeCommentReportModal();
-      alert('Thank you for reporting. Our moderation team will review this comment.');
+      const data = await resp.json().catch(() => ({}));
+      const msg = (data.data && data.data.message) || (data.error && data.error.message) || 'Thank you for reporting. Our moderation team will review this comment.';
+      if (resp.ok) {
+        if (fb) {
+          fb.style.display = 'block';
+          fb.style.background = '#ecfdf5';
+          fb.style.color = '#065f46';
+          fb.textContent = msg;
+        }
+        setTimeout(() => window.closeCommentReportModal(), 1000);
+      } else {
+        if (fb) {
+          fb.style.display = 'block';
+          fb.style.background = '#fef2f2';
+          fb.style.color = '#991b1b';
+          fb.textContent = msg || 'Could not submit report.';
+        } else {
+          alert(msg || 'Could not submit report.');
+        }
+      }
     } catch (err) {
-      alert('Could not submit report.');
+      if (fb) {
+        fb.style.display = 'block';
+        fb.style.background = '#fef2f2';
+        fb.style.color = '#991b1b';
+        fb.textContent = 'Could not submit report.';
+      }
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Submit Report';
+      }
     }
   };
 

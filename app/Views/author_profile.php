@@ -1,4 +1,30 @@
 <!-- Screen 9: Author Profile Page (Public View) -->
+<?php if (!empty($isAdminViewer) && !empty($adminTargetDetails)): ?>
+  <div class="glass-panel admin-attention-strip has-alerts" style="margin-top: 14px; margin-bottom: 16px;">
+    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+      <span class="notice-sev-badge sev-important">🛡️ ADMIN FULL PROFILE ACCESS</span>
+      <span style="font-size: 0.84rem; color: var(--text-dark);">
+        ID #<?= (int) $adminTargetDetails['id'] ?> ·
+        Role: <strong><?= htmlspecialchars((string) $adminTargetDetails['role'], ENT_QUOTES, 'UTF-8') ?></strong> ·
+        Status: <strong><?= htmlspecialchars((string) $adminTargetDetails['status'], ENT_QUOTES, 'UTF-8') ?></strong> ·
+        Visibility: <strong><?= htmlspecialchars((string) $adminTargetDetails['profile_visibility'], ENT_QUOTES, 'UTF-8') ?></strong>
+        <?php if (!empty($adminTargetDetails['email'])): ?>
+          · Email: <strong><?= htmlspecialchars((string) $adminTargetDetails['email'], ENT_QUOTES, 'UTF-8') ?></strong>
+        <?php endif; ?>
+      </span>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <?php if (!empty($adminJoinedGroups)): ?>
+        <?php foreach (array_slice($adminJoinedGroups, 0, 3) as $jg): ?>
+          <a href="/admin/communities-page?inspect=<?= urlencode((string) $jg['slug']) ?>" class="admin-queue-chip">
+            🏘️ <?= htmlspecialchars(\InfinityBlog\Community\CommunityNameFormatter::format((string) $jg['name']), ENT_QUOTES, 'UTF-8') ?>
+          </a>
+        <?php endforeach; ?>
+      <?php endif; ?>
+      <a href="/admin/users/<?= (int) $adminTargetDetails['id'] ?>/view" class="btn btn-primary btn-sm btn-pill">Inspect User &amp; Roles →</a>
+    </div>
+  </div>
+<?php endif; ?>
 <div class="breadcrumb-bar" style="margin-top: 16px; margin-bottom: 24px; font-size: 0.88rem; color: var(--text-muted); display: flex; align-items: center; gap: 8px;">
   <a href="/" style="color: var(--text-muted); text-decoration: none;">Home</a>
   <span>›</span>

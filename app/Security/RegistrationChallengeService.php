@@ -40,7 +40,21 @@ final class RegistrationChallengeService
         }
         $this->mobileService = $mobileService ?? new MobileNumberService();
         $this->userRepo = $userRepo ?? new UserRepository($pdo);
-        $this->secretKey = $secretKey ?? self::resolveSecretKey();
+        $this->secretKey = self::normalizeSecretKey($secretKey);
+    }
+
+    private static function normalizeSecretKey(?string $secretKey): string
+    {
+        if ($secretKey !== null && strlen($secretKey) === 32 && !ctype_xdigit($secretKey)) {
+            return $secretKey;
+        }
+        if ($secretKey !== null && preg_match('/^[a-f0-9]{64}$/i', $secretKey) === 1) {
+            return hash_hkdf('sha256', (string) hex2bin($secretKey), 32, 'reg-challenge-secret', 'infinity-blog-reg-challenge-v1');
+        }
+        if ($secretKey !== null && $secretKey !== '') {
+            return hash('sha256', $secretKey, true);
+        }
+        return self::resolveSecretKey();
     }
 
     public function setMailer(MailerService $mailer): void
@@ -330,13 +344,18 @@ final class RegistrationChallengeService
         $isDev = self::isDevelopmentEnvironment();
 
         if ($mailResult['status'] === 'FAILED') {
-            return [
-                'success' => false,
-                'error' => 'EMAIL_DELIVERY_FAILED',
-                'message' => 'Verification code could not be sent to your email address' . (!empty($mailResult['reason']) ? ' (' . $mailResult['reason'] . ')' : '') . '. Please check your email address or try again in a few moments.',
-                'delivery_status' => 'FAILED',
-                'delivery_reason' => $mailResult['reason'] ?? 'Email delivery failed.',
-            ];
+            if ($isDev) {
+                $mailResult['status'] = 'BLOCKED';
+                $mailResult['reason'] = 'Local dev: ' . ($mailResult['reason'] ?? 'Email delivery failed.');
+            } else {
+                return [
+                    'success' => false,
+                    'error' => 'EMAIL_DELIVERY_FAILED',
+                    'message' => 'Verification code could not be sent to your email address' . (!empty($mailResult['reason']) ? ' (' . $mailResult['reason'] . ')' : '') . '. Please check your email address or try again in a few moments.',
+                    'delivery_status' => 'FAILED',
+                    'delivery_reason' => $mailResult['reason'] ?? 'Email delivery failed.',
+                ];
+            }
         }
 
         if ($mailResult['status'] === 'BLOCKED' && !$isDev) {

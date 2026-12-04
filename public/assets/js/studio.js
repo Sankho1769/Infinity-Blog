@@ -50,12 +50,286 @@
     }
 
     // =========================================================================
-    // 1. DYNAMIC OUTLINE GENERATOR
+    // 1. ARTICLE SKELETONS, STRUCTURAL TEMPLATES & DYNAMIC OUTLINE
     // =========================================================================
     const outlineContainer = document.getElementById('studio-outline-container');
+    const skeletonRail = document.getElementById('studio-skeleton-rail');
+    const skeletonRailPills = document.getElementById('studio-skeleton-rail-pills');
+    const skeletonRailCount = document.getElementById('skeleton-rail-count');
+    const skeletonDeck = document.getElementById('studio-skeleton-deck');
+    const structureMenu = document.getElementById('studio-structure-menu');
+    const structureMenuBtn = document.getElementById('open-structure-menu-btn');
+    const skeletonModal = document.getElementById('skeleton-confirm-modal');
+    let currentHeadings = [];
+    let pendingSkeletonTemplate = null;
+
+    // Pre-defined Writing Skeletons (proven outlines with guiding prompts)
+    const SKELETON_TEMPLATES = {
+      standard: {
+        name: 'Standard Editorial',
+        description: 'Compelling 4-part structure for articles, essays, and stories.',
+        icon: '📘',
+        sections: 4,
+        markdown: `## 1. Introduction: The Hook & Core Problem
+> 💡 *Hook the reader with a relatable observation, surprising fact, or question. State the central challenge your article explores.*
+
+[Write your opening paragraph here...]
+
+## 2. Background: Why the Status Quo Fails
+> 🔍 *Explain the context. What makes this problem persistent, and why haven't traditional solutions worked?*
+
+[Explain the background and current obstacles here...]
+
+## 3. The Core Insight: The Paradigm Shift
+> ⚡ *Reveal your central breakthrough, methodology, or unique point of view. Break it down with clarity.*
+
+[Detail your main concept, philosophy, or solution here...]
+
+## 4. Practical Application & Real-World Examples
+> 🛠️ *How can the reader apply this in practice? Provide actionable steps, frameworks, or case examples.*
+
+- **Key Step 1**: ...
+- **Key Step 2**: ...
+- **Key Step 3**: ...
+
+## 5. Key Takeaways & Final Thoughts
+> 🎯 *Summarize the lasting lessons. End with an inspiring, memorable conclusion or call to action.*
+
+[Conclude your article with a lasting takeaway...]`
+      },
+
+      guide: {
+        name: 'Step-by-Step Guide',
+        description: 'Actionable tutorial with prerequisites, implementation steps, and troubleshooting.',
+        icon: '🛠️',
+        sections: 5,
+        markdown: `## Overview: What You'll Build & Learn
+> 🎯 *Briefly explain what this guide covers and the end result the reader will achieve.*
+
+[Describe the project or skill and who this guide is for...]
+
+## Prerequisites & Tools Needed
+> 📋 *List what the reader needs before starting (software, accounts, basic knowledge).*
+
+- **Prerequisite 1**: ...
+- **Prerequisite 2**: ...
+- **Tools**: ...
+
+## Step 1: Initial Setup & Environment
+> 🚀 *Walk through the foundation. What is the very first step?*
+
+[Explain Step 1 in detail, including code or commands if relevant...]
+
+## Step 2: Core Implementation
+> ⚙️ *The heart of the tutorial. Build out the primary solution step by step.*
+
+[Detail the implementation here...]
+
+## Step 3: Verification & Testing
+> ✅ *How does the reader verify that everything is working as expected?*
+
+[Provide verification steps, expected output, or screenshots...]
+
+## Pro Tips & Troubleshooting Common Pitfalls
+> ⚠️ *What mistakes do people commonly make? Provide time-saving tips.*
+
+- **Tip 1**: ...
+- **Common Issue**: ...
+
+## Summary & Next Steps
+> 🏁 *Celebrate the milestone and point the reader to where they can go next.*
+
+[Wrap up and suggest related resources or advanced challenges...]`
+      },
+
+      opinion: {
+        name: 'Opinion & Thought Leadership',
+        description: 'Challenge conventional wisdom, present fresh arguments, and issue a call to action.',
+        icon: '💡',
+        sections: 4,
+        markdown: `## The Provocation: An Uncomfortable Truth
+> 🔥 *Start with a bold, counter-intuitive assertion or observation that challenges conventional wisdom.*
+
+[Write your hook and state your thesis clearly...]
+
+## The Illusion: Why Everyone Else Gets It Wrong
+> 🛑 *Examine why the prevailing advice or mindset is flawed, outdated, or counterproductive.*
+
+[Dissect the common myths or prevailing mistakes...]
+
+## The Shift: A Better Way Forward
+> 💡 *Present your evidence, perspective, or alternative framework. Why does this model work better?*
+
+[Present your core argument with evidence or personal experience...]
+
+## What It Looks Like in Practice
+> 🌿 *Ground your argument in a tangible story, example, or before-and-after contrast.*
+
+[Share a concrete example or case study...]
+
+## The Call to Action
+> 🚀 *What should the reader do differently starting today? Leave them motivated to take action.*
+
+[Your concluding challenge to the reader...]`
+      },
+
+      case_study: {
+        name: 'Deep Dive & Case Study',
+        description: 'Analytical breakdown of technical architectures, metrics, and retrospectives.',
+        icon: '🔬',
+        sections: 5,
+        markdown: `## Executive Summary & Problem Context
+> 📊 *High-level summary of the system, scale, and the fundamental problem that needed solving.*
+
+[Outline the problem statement, business/technical constraints, and goal...]
+
+## Architecture & Core Design Decisions
+> 🏛️ *Diagram or explain the architectural approach. Why were these specific technologies or patterns chosen?*
+
+[Explain the high-level architecture and key trade-offs...]
+
+## Deep Dive: The Implementation
+> 💻 *Get into the engineering weeds. How was the critical bottleneck resolved?*
+
+\`\`\`
+// Code snippet or architecture flow
+\`\`\`
+
+[Explain the technical mechanics and implementation specifics...]
+
+## Measurable Results & Performance Impact
+> 📈 *Provide concrete numbers, latency improvements, cost savings, or adoption metrics.*
+
+- **Metric 1**: ...
+- **Metric 2**: ...
+- **Metric 3**: ...
+
+## Lessons Learned & Retrospective
+> 🧠 *What went well? What would you do differently with hindsight?*
+
+[Reflect on the key technical takeaways for other engineering teams...]`
+      },
+
+      quick: {
+        name: '3-Part Quick Outline',
+        description: 'Simple, lightweight structure for quick thoughts and concise updates.',
+        icon: '⚡',
+        sections: 3,
+        markdown: `## 1. Introduction
+> 💡 *Hook your audience and introduce the main topic.*
+
+[Start writing here...]
+
+## 2. Key Discussion Points
+> 📌 *Cover your main points, evidence, and perspectives.*
+
+- **Point 1**: ...
+- **Point 2**: ...
+- **Point 3**: ...
+
+## 3. Conclusion & Takeaways
+> 🏁 *Wrap up the core message for your reader.*
+
+[Conclude with a memorable final thought...]`
+      }
+    };
+
+    // Pre-defined Structural Blocks
+    const STRUCTURAL_BLOCKS = {
+      callout: `\n\n> 💡 **Key Takeaway**: Insert a concise, high-impact takeaway or insight here.\n\n`,
+      pro_con: `\n\n| Aspect | Approach A | Approach B |\n| :--- | :--- | :--- |\n| **Speed** | ⚡ Fast setup | 🐢 Slower build |\n| **Scalability** | ⚠️ Limited | 🛡️ High scalability |\n| **Best For** | Prototypes | Production |\n\n`,
+      quote: `\n\n> *"Insert an impactful quote from an interview, book, or leader here."*\n> — **Author Name**, *Title or Affiliation*\n\n`,
+      faq: `\n\n## Frequently Asked Questions\n\n**Q: What is the most common misconception?**\nA: [Your answer here...]\n\n**Q: How do you get started today?**\nA: [Your answer here...]\n\n`,
+      checklist: `\n\n### Action Checklist\n- [ ] Step 1: Audit current state\n- [ ] Step 2: Implement core changes\n- [ ] Step 3: Measure and refine\n\n`
+    };
+
+    function scrollToHeading(lineIndex) {
+      if (!contentTextarea) return;
+      const text = contentTextarea.value;
+      const lines = text.split('\n');
+      const linesBefore = lines.slice(0, lineIndex).join('\n');
+      const charPos = linesBefore.length + (lineIndex > 0 ? 1 : 0);
+      const lineLen = lines[lineIndex] ? lines[lineIndex].length : 0;
+
+      // If a placeholder exists right below this heading, select it immediately
+      const afterHeadingPos = charPos + lineLen + 1;
+      const allPh = getAllPlaceholders(text);
+      const phUnder = allPh.find(p => p.start >= afterHeadingPos && p.start <= afterHeadingPos + 120);
+
+      contentTextarea.focus();
+      if (phUnder) {
+        contentTextarea.setSelectionRange(phUnder.start, phUnder.end);
+      } else {
+        contentTextarea.setSelectionRange(charPos, charPos + lineLen);
+      }
+
+      const totalLines = Math.max(1, lines.length);
+      const pct = lineIndex / totalLines;
+      contentTextarea.scrollTop = Math.max(0, pct * contentTextarea.scrollHeight - 70);
+    }
+
+    function updateActiveSection() {
+      if (!contentTextarea || currentHeadings.length === 0) return;
+      const text = contentTextarea.value;
+      const cursorPos = contentTextarea.selectionStart;
+      const textBefore = text.substring(0, cursorPos);
+      const currentLine = textBefore.split('\n').length - 1;
+
+      let activeIndex = 0;
+      for (let i = 0; i < currentHeadings.length; i++) {
+        if (currentHeadings[i].lineIndex <= currentLine) {
+          activeIndex = i;
+        } else {
+          break;
+        }
+      }
+
+      document.querySelectorAll('.studio-skeleton-rail-pill').forEach((pill, idx) => {
+        pill.classList.toggle('active', idx === activeIndex);
+      });
+      document.querySelectorAll('.studio-outline-item').forEach((item, idx) => {
+        item.classList.toggle('active', idx === activeIndex);
+      });
+    }
+
+    contentTextarea?.addEventListener('keyup', updateActiveSection);
+    contentTextarea?.addEventListener('click', (e) => {
+      updateActiveSection();
+      // If user clicked without an active selection range, check if they clicked inside a placeholder
+      if (contentTextarea.selectionStart === contentTextarea.selectionEnd) {
+        const text = contentTextarea.value;
+        const ph = findPlaceholderAt(text, contentTextarea.selectionStart);
+        if (ph) {
+          contentTextarea.setSelectionRange(ph.start, ph.end);
+        }
+      }
+    });
+
+    // Smart Tab navigation between placeholders
+    contentTextarea?.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        const text = contentTextarea.value;
+        const placeholders = getAllPlaceholders(text);
+        if (placeholders.length > 0) {
+          e.preventDefault();
+          if (e.shiftKey) {
+            selectPrevPlaceholder(contentTextarea.selectionStart);
+          } else {
+            selectNextPlaceholder(contentTextarea.selectionEnd);
+          }
+        }
+      }
+    });
+
+    // Wire placeholder banner actions
+    document.getElementById('placeholder-next-btn')?.addEventListener('click', () => {
+      selectNextPlaceholder(contentTextarea.selectionEnd);
+    });
+    document.getElementById('placeholder-clear-all-btn')?.addEventListener('click', clearAllPlaceholders);
+    document.getElementById('skeleton-rail-clean-btn')?.addEventListener('click', clearAllPlaceholders);
 
     function updateOutline() {
-      if (!outlineContainer || !contentTextarea) return;
+      if (!contentTextarea) return;
       const text = contentTextarea.value;
       const lines = text.split('\n');
       const headings = [];
@@ -71,50 +345,389 @@
         }
       });
 
-      if (headings.length === 0) {
-        outlineContainer.innerHTML = '<span style="font-size: 0.78rem; color: var(--studio-muted); font-style: italic;">Add headings (## Section Title) to generate your live outline.</span>';
-        return;
+      currentHeadings = headings;
+
+      // 1. Update Right Sidebar Outline
+      if (outlineContainer) {
+        if (headings.length === 0) {
+          outlineContainer.innerHTML = '<span style="font-size: 0.78rem; color: var(--studio-muted); font-style: italic;">Add headings (## Section Title) or choose a skeleton above to generate your live outline.</span>';
+        } else {
+          outlineContainer.innerHTML = '';
+          headings.forEach((h, i) => {
+            const cleanTitle = h.title.replace(/^\d+[\.\-\:]\s*/, '');
+            const item = document.createElement('div');
+            item.className = `studio-outline-item ${h.level === 3 ? 'level-3' : ''} ${i === 0 ? 'active' : ''}`;
+            item.textContent = `${i + 1}. ${cleanTitle}`;
+            item.title = cleanTitle;
+            item.addEventListener('click', () => {
+              document.querySelectorAll('.studio-outline-item').forEach(el => el.classList.remove('active'));
+              item.classList.add('active');
+              scrollToHeading(h.lineIndex);
+            });
+            outlineContainer.appendChild(item);
+          });
+        }
       }
 
-      outlineContainer.innerHTML = '';
-      headings.forEach((h, i) => {
-        const item = document.createElement('div');
-        item.className = `studio-outline-item ${h.level === 3 ? 'level-3' : ''} ${i === 0 ? 'active' : ''}`;
-        item.textContent = `${i + 1}. ${h.title}`;
-        item.title = h.title;
-        item.addEventListener('click', () => {
-          document.querySelectorAll('.studio-outline-item').forEach(el => el.classList.remove('active'));
-          item.classList.add('active');
-
-          // Scroll and select heading in textarea
-          const linesBefore = lines.slice(0, h.lineIndex).join('\n');
-          const charPos = linesBefore.length + (h.lineIndex > 0 ? 1 : 0);
-          contentTextarea.focus();
-          contentTextarea.setSelectionRange(charPos, charPos + lines[h.lineIndex].length);
-
-          const lineHeight = 28;
-          contentTextarea.scrollTop = Math.max(0, h.lineIndex * lineHeight - 100);
-        });
-        outlineContainer.appendChild(item);
-      });
+      // 2. Update Live Section Skeleton Rail
+      if (skeletonRail && skeletonRailPills) {
+        if (headings.length > 0) {
+          skeletonRail.style.display = 'flex';
+          if (skeletonRailCount) {
+            skeletonRailCount.textContent = `${headings.length} ${headings.length === 1 ? 'Section' : 'Sections'}`;
+          }
+          skeletonRailPills.innerHTML = '';
+          headings.forEach((h, i) => {
+            const cleanTitle = h.title.replace(/^\d+[\.\-\:]\s*/, '');
+            const pill = document.createElement('button');
+            pill.type = 'button';
+            pill.className = `studio-skeleton-rail-pill ${i === 0 ? 'active' : ''}`;
+            pill.dataset.lineIndex = h.lineIndex.toString();
+            pill.innerHTML = `<span>${i + 1}.</span> ${escapeHtml(cleanTitle)}`;
+            pill.title = `Jump to Section: ${cleanTitle}`;
+            pill.addEventListener('click', () => {
+              document.querySelectorAll('.studio-skeleton-rail-pill').forEach(el => el.classList.remove('active'));
+              pill.classList.add('active');
+              scrollToHeading(h.lineIndex);
+            });
+            skeletonRailPills.appendChild(pill);
+          });
+          // If headings exist and user hasn't explicitly opened the deck, hide the deck
+          if (skeletonDeck && !skeletonDeck.dataset.manuallyOpened) {
+            skeletonDeck.style.display = 'none';
+          }
+        } else {
+          skeletonRail.style.display = 'none';
+          // If draft is empty/short and not dismissed, show starter deck
+          if (skeletonDeck) {
+            const isDismissed = sessionStorage.getItem('dismiss_skeleton_deck') === '1';
+            if (text.trim().length < 80 && !isDismissed) {
+              skeletonDeck.style.display = 'block';
+            } else if (!skeletonDeck.dataset.manuallyOpened) {
+              skeletonDeck.style.display = 'none';
+            }
+          }
+        }
+      }
     }
+
+    // Toggle Structure Dropdown Menu
+    function toggleStructureMenu(show) {
+      if (!structureMenu) return;
+      const isVisible = show !== undefined ? show : (structureMenu.style.display === 'flex');
+      if (isVisible) {
+        structureMenu.style.display = 'none';
+        structureMenuBtn?.classList.remove('active');
+        structureMenuBtn?.setAttribute('aria-expanded', 'false');
+      } else {
+        structureMenu.style.display = 'flex';
+        structureMenuBtn?.classList.add('active');
+        structureMenuBtn?.setAttribute('aria-expanded', 'true');
+      }
+    }
+
+    structureMenuBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleStructureMenu();
+    });
+
+    document.addEventListener('click', (e) => {
+      if (structureMenu && structureMenu.style.display === 'flex') {
+        if (!structureMenu.contains(e.target) && e.target !== structureMenuBtn && !structureMenuBtn?.contains(e.target)) {
+          toggleStructureMenu(false);
+        }
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        toggleStructureMenu(false);
+        closeSkeletonModal();
+      }
+      if (e.altKey && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        toggleStructureMenu();
+      }
+    });
+
+    // Apply Skeleton Logic (with Replace vs Append protection)
+    function applySkeleton(templateKey, mode = null) {
+      const template = SKELETON_TEMPLATES[templateKey];
+      if (!template || !contentTextarea) return;
+
+      const currentVal = contentTextarea.value.trim();
+
+      if (!currentVal || mode === 'replace') {
+        // Backup existing text if replacing
+        if (currentVal) {
+          try {
+            const backupKey = draftStorageKey + '_before_skeleton_' + Date.now();
+            localStorage.setItem(backupKey, currentVal);
+          } catch (e) {}
+        }
+        contentTextarea.value = template.markdown;
+        sessionStorage.removeItem('dismiss_skeleton_deck');
+        if (skeletonDeck) {
+          skeletonDeck.style.display = 'none';
+          delete skeletonDeck.dataset.manuallyOpened;
+        }
+        updateMetrics();
+        updateOutline();
+        markDirty();
+        updatePlaceholderBanner();
+        selectNextPlaceholder(0);
+        setSaveStatus('dirty', `Applied ${template.name}`);
+        closeSkeletonModal();
+        toggleStructureMenu(false);
+      } else if (mode === 'append') {
+        contentTextarea.value = currentVal + '\n\n---\n\n' + template.markdown;
+        if (skeletonDeck) {
+          skeletonDeck.style.display = 'none';
+          delete skeletonDeck.dataset.manuallyOpened;
+        }
+        updateMetrics();
+        updateOutline();
+        markDirty();
+        contentTextarea.focus();
+        setSaveStatus('dirty', `Appended ${template.name}`);
+        closeSkeletonModal();
+        toggleStructureMenu(false);
+      } else {
+        // Prompt user: Append or Replace
+        pendingSkeletonTemplate = templateKey;
+        const nameEl = document.getElementById('skeleton-modal-template-name');
+        if (nameEl) nameEl.textContent = `"${template.name}"`;
+        if (skeletonModal) skeletonModal.style.display = 'flex';
+      }
+    }
+
+    function closeSkeletonModal() {
+      if (skeletonModal) skeletonModal.style.display = 'none';
+      pendingSkeletonTemplate = null;
+    }
+
+    document.getElementById('skeleton-modal-close-btn')?.addEventListener('click', closeSkeletonModal);
+    document.getElementById('skeleton-choice-cancel')?.addEventListener('click', closeSkeletonModal);
+    document.getElementById('skeleton-choice-append')?.addEventListener('click', () => {
+      if (pendingSkeletonTemplate) applySkeleton(pendingSkeletonTemplate, 'append');
+    });
+    document.getElementById('skeleton-choice-replace')?.addEventListener('click', () => {
+      if (pendingSkeletonTemplate) applySkeleton(pendingSkeletonTemplate, 'replace');
+    });
+
+    // Dismiss deck
+    document.getElementById('dismiss-skeleton-deck-btn')?.addEventListener('click', () => {
+      if (skeletonDeck) {
+        skeletonDeck.style.display = 'none';
+        delete skeletonDeck.dataset.manuallyOpened;
+      }
+      sessionStorage.setItem('dismiss_skeleton_deck', '1');
+      contentTextarea?.focus();
+    });
+
+    // Browse visual deck in menu
+    document.getElementById('menu-browse-deck-btn')?.addEventListener('click', () => {
+      toggleStructureMenu(false);
+      if (skeletonDeck) {
+        skeletonDeck.dataset.manuallyOpened = 'true';
+        skeletonDeck.style.display = 'block';
+        skeletonDeck.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+
+    // Rail switch templates button
+    document.getElementById('skeleton-rail-switch-btn')?.addEventListener('click', () => {
+      if (skeletonDeck) {
+        const isHidden = skeletonDeck.style.display === 'none' || !skeletonDeck.style.display;
+        if (isHidden) {
+          skeletonDeck.dataset.manuallyOpened = 'true';
+          skeletonDeck.style.display = 'block';
+          skeletonDeck.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          skeletonDeck.style.display = 'none';
+          delete skeletonDeck.dataset.manuallyOpened;
+        }
+      }
+    });
+
+    // Rail "+ Add Section" button
+    document.getElementById('skeleton-rail-add-btn')?.addEventListener('click', () => {
+      const nextNum = currentHeadings.length + 1;
+      insertMarkdown(`\n\n## ${nextNum}. `, '\n> 💡 *Summarize the core focus of this section...*\n\n[Write here...]\n', 'New Section Title');
+      updateOutline();
+    });
+
+    // Visual Deck Cards click
+    document.querySelectorAll('.studio-skeleton-card').forEach(card => {
+      card.addEventListener('click', (e) => {
+        const key = card.dataset.template;
+        if (key) applySkeleton(key);
+      });
+    });
+
+    // Menu actions (both skeletons and blocks)
+    document.querySelectorAll('#studio-structure-menu .studio-structure-menu-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const action = btn.dataset.action;
+        if (action === 'apply-skeleton') {
+          const tKey = btn.dataset.template;
+          if (tKey) applySkeleton(tKey);
+        } else if (action === 'insert-block') {
+          const bKey = btn.dataset.block;
+          if (bKey && STRUCTURAL_BLOCKS[bKey]) {
+            insertMarkdown(STRUCTURAL_BLOCKS[bKey], '');
+            toggleStructureMenu(false);
+          }
+        }
+      });
+    });
+
+    // Right sidebar skeleton apply buttons
+    document.querySelectorAll('.sidebar-apply-skeleton-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.template;
+        if (key) applySkeleton(key);
+      });
+    });
 
     // "+ Add section" Button
     document.getElementById('outline-add-heading-btn')?.addEventListener('click', addSectionHeading);
     document.getElementById('btn-add-section-action')?.addEventListener('click', addSectionHeading);
 
     function addSectionHeading() {
-      insertMarkdown('\n\n## ', '\n\n', 'New Section Title');
+      const nextNum = currentHeadings.length + 1;
+      insertMarkdown(`\n\n## ${nextNum}. `, '\n> 💡 *Summarize the core focus of this section...*\n\n[Write here...]\n', 'New Section Title');
       updateOutline();
+    }
+
+    // =========================================================================
+    // SMART SKELETON PLACEHOLDER ENGINE
+    // =========================================================================
+    function getAllPlaceholders(text) {
+      if (!text) return [];
+      const placeholders = [];
+
+      // Pattern 1: Guidance blockquotes: line starting with > and having *...*
+      const bqRegex = /^>\s*[^\n]*?\*[^*\n]+\*.*$/gm;
+      let m;
+      while ((m = bqRegex.exec(text)) !== null) {
+        placeholders.push({ start: m.index, end: m.index + m[0].length, text: m[0], type: 'guidance' });
+      }
+
+      // Pattern 2: Bracketed prompts: [Describe...], etc.
+      const brRegex = /\[[^\n\]]*\.\.\.\]/g;
+      while ((m = brRegex.exec(text)) !== null) {
+        placeholders.push({ start: m.index, end: m.index + m[0].length, text: m[0], type: 'bracket' });
+      }
+
+      // Pattern 3: Ellipsis in bullet items: **Item**: ...
+      const elRegex = /:\s*(\.\.\.)(?=\s|$)/g;
+      while ((m = elRegex.exec(text)) !== null) {
+        const s = m.index + m[0].indexOf('...');
+        placeholders.push({ start: s, end: s + 3, text: '...', type: 'ellipsis' });
+      }
+
+      // Pattern 4: Table placeholder cells in structural blocks like pro_con
+      const tblRegex = /\|\s*(⚡ Fast setup|🐢 Slower build|⚠️ Limited|🛡️ High scalability|Prototypes|Production)\s*/g;
+      while ((m = tblRegex.exec(text)) !== null) {
+        const s = m.index + m[0].indexOf(m[1]);
+        placeholders.push({ start: s, end: s + m[1].length, text: m[1], type: 'table_cell' });
+      }
+
+      return placeholders.sort((a, b) => a.start - b.start);
+    }
+
+    function findPlaceholderAt(text, pos) {
+      const all = getAllPlaceholders(text);
+      return all.find(p => pos >= p.start && pos <= p.end) || null;
+    }
+
+    function getCleanContentWithoutPlaceholders(raw) {
+      if (!raw) return '';
+      let clean = raw;
+      // Strip any guidance blockquote: line starting with > and containing *italic instruction*
+      clean = clean.replace(/^>\s*[^\n]*?\*[^*\n]+\*.*$\n?/gm, '');
+      // Strip any bracketed placeholder: [Describe...], etc.
+      clean = clean.replace(/^\[[^\n\]]*\.\.\.\]\s*$\n?/gm, '');
+      // Strip any ellipsis list items: - **Item**: ...
+      clean = clean.replace(/^[-*]\s+\*\*[^*]+\*\*:\s*\.\.\.\s*$\n?/gm, '');
+      // Clean multiple consecutive empty lines to maximum 2
+      clean = clean.replace(/\n{3,}/g, '\n\n');
+      return clean.trim();
+    }
+
+    function selectNextPlaceholder(afterPos = 0) {
+      if (!contentTextarea) return false;
+      const text = contentTextarea.value;
+      const all = getAllPlaceholders(text);
+      if (all.length === 0) return false;
+
+      let next = all.find(p => p.start >= afterPos);
+      if (!next) {
+        next = all[0];
+      }
+
+      contentTextarea.focus();
+      contentTextarea.setSelectionRange(next.start, next.end);
+      const totalLen = Math.max(1, text.length);
+      const pct = next.start / totalLen;
+      contentTextarea.scrollTop = Math.max(0, pct * contentTextarea.scrollHeight - 60);
+      return true;
+    }
+
+    function selectPrevPlaceholder(beforePos = Infinity) {
+      if (!contentTextarea) return false;
+      const text = contentTextarea.value;
+      const all = getAllPlaceholders(text);
+      if (all.length === 0) return false;
+
+      const prev = all.slice().reverse().find(p => p.end <= beforePos);
+      const target = prev || all[all.length - 1];
+
+      contentTextarea.focus();
+      contentTextarea.setSelectionRange(target.start, target.end);
+      const totalLen = Math.max(1, text.length);
+      const pct = target.start / totalLen;
+      contentTextarea.scrollTop = Math.max(0, pct * contentTextarea.scrollHeight - 60);
+      return true;
+    }
+
+    function clearAllPlaceholders() {
+      if (!contentTextarea) return;
+      const cleaned = getCleanContentWithoutPlaceholders(contentTextarea.value);
+      contentTextarea.value = cleaned;
+      updateMetrics();
+      updateOutline();
+      updatePlaceholderBanner();
+      markDirty();
+      contentTextarea.focus();
+      setSaveStatus('dirty', 'Cleaned placeholder guidance');
+    }
+
+    function updatePlaceholderBanner() {
+      const banner = document.getElementById('studio-placeholder-banner');
+      const cleanRailBtn = document.getElementById('skeleton-rail-clean-btn');
+      if (!contentTextarea) return;
+      const text = contentTextarea.value;
+      const placeholders = getAllPlaceholders(text);
+
+      if (placeholders.length > 0) {
+        if (banner) banner.style.display = 'flex';
+        if (cleanRailBtn) cleanRailBtn.style.display = 'inline-flex';
+      } else {
+        if (banner) banner.style.display = 'none';
+        if (cleanRailBtn) cleanRailBtn.style.display = 'none';
+      }
     }
 
     // =========================================================================
     // 2. WORD COUNT, READING TIME & WRITING GOAL RING
     // =========================================================================
     function updateMetrics() {
-      const val = contentTextarea?.value.trim() || '';
-      const words = val ? val.split(/\s+/).length : 0;
-      const chars = contentTextarea?.value.length || 0;
+      const raw = contentTextarea?.value || '';
+      const cleanVal = getCleanContentWithoutPlaceholders(raw);
+      const words = cleanVal ? cleanVal.split(/\s+/).filter(Boolean).length : 0;
+      const chars = cleanVal.length;
       const readTime = Math.max(1, Math.ceil(words / 200));
 
       const statWords = document.getElementById('studio-stat-words');
@@ -135,6 +748,7 @@
       if (goalArc) goalArc.setAttribute('stroke-dasharray', `${pct}, 100`);
 
       updateSeoReadiness(words);
+      updatePlaceholderBanner();
     }
 
     // Custom Goal Modal Dialog (PART 8)
@@ -1158,7 +1772,8 @@
       if (errorAlert) errorAlert.style.display = 'none';
 
       const title = titleInput?.value.trim();
-      const content = contentTextarea?.value.trim();
+      const rawContent = contentTextarea?.value.trim();
+      const content = targetStatus === 'published' ? getCleanContentWithoutPlaceholders(rawContent) : rawContent;
       const categoryVal = categorySelect?.value;
       const categoryId = categoryVal ? parseInt(categoryVal, 10) : null;
 

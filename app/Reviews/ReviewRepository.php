@@ -458,6 +458,17 @@ final class ReviewRepository
             'explanation' => $cleanExplanation,
         ]);
 
+        try {
+            (new \InfinityBlog\Social\NotificationRepository($this->pdo))->notifyAdmins(
+                $reporterId,
+                'review_report',
+                $reviewId,
+                'New reader review report (' . $reason . ').'
+            );
+        } catch (\Throwable) {
+            // Best-effort admin notification
+        }
+
         return [
             'status' => 'success',
             'message' => 'Thank you. Your report has been submitted for moderation review.',

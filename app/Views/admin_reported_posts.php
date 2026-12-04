@@ -1,3 +1,4 @@
+<?php require __DIR__ . '/partials/admin_nav.php'; ?>
 <!-- Screen: Reported Posts Moderation (Admin) -->
 <div class="dashboard-header dashboard-page-bg">
   <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px;">
@@ -9,12 +10,21 @@
         Review user-submitted content reports, investigate violations, and enforce community publishing guidelines.
       </p>
     </div>
+    <?php
+      $qCounts = $adminNavQueue ?? [];
+      $communityPendingCount = (int) ($qCounts['pending_comment_reports'] ?? 0)
+        + (int) ($qCounts['pending_review_reports'] ?? 0)
+        + (int) ($qCounts['pending_user_reports'] ?? 0);
+    ?>
     <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
       <a href="/admin/reported-posts-page?view=grouped" class="btn <?= ($viewMode ?? 'grouped') === 'grouped' ? 'btn-primary' : 'btn-secondary' ?> btn-sm btn-pill">
         📊 Grouped by Post
       </a>
       <a href="/admin/reported-posts-page?view=list" class="btn <?= ($viewMode ?? '') === 'list' ? 'btn-primary' : 'btn-secondary' ?> btn-sm btn-pill">
         📋 All Reports List
+      </a>
+      <a href="/admin/reported-posts-page?view=community" class="btn <?= ($viewMode ?? '') === 'community' ? 'btn-primary' : 'btn-secondary' ?> btn-sm btn-pill">
+        💬 Community &amp; Reviews<?= $communityPendingCount > 0 ? ' (' . $communityPendingCount . ')' : '' ?>
       </a>
     </div>
   </div>
@@ -148,10 +158,6 @@
                     <a href="/article/<?= (int) $p['post_id'] ?>" target="_blank" rel="noopener noreferrer" style="color: var(--primary-color); text-decoration: none;">
                       Inspect Article
                     </a>
-                    ·
-                    <a href="/posts/<?= (int) $p['post_id'] ?>/edit" style="color: var(--text-subtle); text-decoration: none;">
-                      Edit in Studio
-                    </a>
                   </div>
                 </td>
                 <td>
@@ -217,7 +223,7 @@
       </div>
     <?php endif; ?>
 
-  <?php else: ?>
+  <?php elseif (($viewMode ?? 'grouped') === 'list'): ?>
     <!-- ==================== VIEW 2: ALL REPORTS LIST ==================== -->
     <?php if (empty($reportsList)): ?>
       <div class="empty-state" style="padding: 28px 20px; text-align: center;">
@@ -334,6 +340,151 @@
         </table>
       </div>
     <?php endif; ?>
+
+  <?php else: ?>
+    <!-- ==================== VIEW 3: COMMUNITY, REVIEWS & USER REPORTS ==================== -->
+    <?php
+      $revList = $reviewReports ?? [];
+      $commList = $commentReports ?? [];
+      $usrList = $userReports ?? [];
+      $renderStatusBadge = static function (string $status): string {
+          $style = match ($status) {
+              'pending' => 'background: rgba(239, 68, 68, 0.15); color: #dc2626;',
+              'under_review' => 'background: rgba(59, 130, 246, 0.15); color: #2563eb;',
+              'action_taken' => 'background: rgba(16, 185, 129, 0.15); color: #059669;',
+              'dismissed' => 'background: rgba(148, 163, 184, 0.2); color: #475569;',
+              default => 'background: rgba(0,0,0,0.08); color: var(--text-muted);',
+          };
+          return '<span class="badge" style="font-size: 0.72rem; font-weight: 700; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; ' . $style . '">'
+              . htmlspecialchars(str_replace('_', ' ', $status), ENT_QUOTES, 'UTF-8') . '</span>';
+      };
+      $renderCommunityActions = static function (string $type, int $id, string $status, string $csrf) {
+          ob_start();
+          ?>
+          <div style="display: inline-flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap;">
+            <?php if ($type === 'comment' && $status !== 'action_taken'): ?>
+              <form method="POST" action="/admin/reports/community/comment/<?= $id ?>/status" style="display: inline;">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="status" value="action_taken">
+                <input type="hidden" name="action" value="hide_comment">
+                <button type="submit" class="btn btn-danger-subtle btn-sm btn-pill" style="font-size: 0.74rem; padding: 3px 9px;">Hide Comment</button>
+              </form>
+            <?php endif; ?>
+            <?php if ($status !== 'action_taken'): ?>
+              <form method="POST" action="/admin/reports/community/<?= $type ?>/<?= $id ?>/status" style="display: inline;">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="status" value="action_taken">
+                <button type="submit" class="btn btn-primary btn-sm btn-pill" style="font-size: 0.74rem; padding: 3px 9px;">Action Taken</button>
+              </form>
+            <?php endif; ?>
+            <?php if ($status !== 'dismissed'): ?>
+              <form method="POST" action="/admin/reports/community/<?= $type ?>/<?= $id ?>/status" style="display: inline;">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="status" value="dismissed">
+                <button type="submit" class="btn btn-secondary btn-sm btn-pill" style="font-size: 0.74rem; padding: 3px 9px;">Dismiss</button>
+              </form>
+            <?php endif; ?>
+          </div>
+          <?php
+          return (string) ob_get_clean();
+      };
+    ?>
+
+    <div id="review-reports" style="margin-bottom: 28px;">
+      <h2 style="font-size: 1.05rem; font-weight: 800; margin: 0 0 12px; color: var(--text-dark);">⭐ Reader Review Reports (<?= count($revList) ?>)</h2>
+      <?php if (empty($revList)): ?>
+        <p style="font-size: 0.88rem; color: var(--text-muted); margin: 0;">No reader review reports submitted.</p>
+      <?php else: ?>
+        <div class="table-responsive">
+          <table class="data-table" style="width: 100%; border-collapse: collapse;">
+            <thead><tr><th>Article &amp; Review</th><th>Reason</th><th>Reporter</th><th>Status</th><th style="text-align: right;">Actions</th></tr></thead>
+            <tbody>
+              <?php foreach ($revList as $rr): ?>
+                <tr>
+                  <td>
+                    <a href="/article/<?= (int) $rr['post_id'] ?>" target="_blank" style="font-weight: 700; color: var(--text-heading); text-decoration: none;">
+                      <?= htmlspecialchars((string) ($rr['post_title'] ?? 'Article'), ENT_QUOTES, 'UTF-8') ?> ↗
+                    </a>
+                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
+                      “<?= htmlspecialchars(mb_substr((string) ($rr['review_content'] ?? ''), 0, 120), ENT_QUOTES, 'UTF-8') ?>”
+                    </div>
+                  </td>
+                  <td>
+                    <span style="font-weight: 700; color: #dc2626; font-size: 0.82rem;"><?= htmlspecialchars((string) $rr['reason'], ENT_QUOTES, 'UTF-8') ?></span>
+                    <?php if (!empty($rr['explanation'])): ?>
+                      <div style="font-size: 0.78rem; color: var(--text-muted);"><?= htmlspecialchars((string) $rr['explanation'], ENT_QUOTES, 'UTF-8') ?></div>
+                    <?php endif; ?>
+                  </td>
+                  <td style="font-size: 0.84rem;"><?= htmlspecialchars((string) ($rr['reporter_display_name'] ?? 'User'), ENT_QUOTES, 'UTF-8') ?></td>
+                  <td><?= $renderStatusBadge((string) ($rr['status'] ?? 'pending')) ?></td>
+                  <td style="text-align: right;"><?= $renderCommunityActions('review', (int) $rr['id'], (string) ($rr['status'] ?? 'pending'), (string) ($csrfToken ?? '')) ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+
+    <div id="comment-reports" style="margin-bottom: 28px; padding-top: 20px; border-top: 1px solid rgba(15,23,42,0.08);">
+      <h2 style="font-size: 1.05rem; font-weight: 800; margin: 0 0 12px; color: var(--text-dark);">💬 Article Comment Reports (<?= count($commList) ?>)</h2>
+      <?php if (empty($commList)): ?>
+        <p style="font-size: 0.88rem; color: var(--text-muted); margin: 0;">No comment reports submitted.</p>
+      <?php else: ?>
+        <div class="table-responsive">
+          <table class="data-table" style="width: 100%; border-collapse: collapse;">
+            <thead><tr><th>Comment &amp; Article</th><th>Reason</th><th>Reporter</th><th>Status</th><th style="text-align: right;">Actions</th></tr></thead>
+            <tbody>
+              <?php foreach ($commList as $cr): ?>
+                <tr>
+                  <td>
+                    <a href="/article/<?= (int) ($cr['post_id'] ?? 0) ?>" target="_blank" style="font-weight: 700; color: var(--text-heading); text-decoration: none;">
+                      <?= htmlspecialchars((string) ($cr['post_title'] ?? 'Article'), ENT_QUOTES, 'UTF-8') ?> ↗
+                    </a>
+                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
+                      <?= htmlspecialchars((string) ($cr['comment_author_name'] ?? 'User'), ENT_QUOTES, 'UTF-8') ?>: “<?= htmlspecialchars(mb_substr((string) ($cr['comment_content'] ?? ''), 0, 120), ENT_QUOTES, 'UTF-8') ?>”
+                      <?php if (($cr['comment_status'] ?? '') === 'deleted'): ?><em>(Hidden)</em><?php endif; ?>
+                    </div>
+                  </td>
+                  <td style="font-size: 0.84rem; color: #dc2626; font-weight: 700;"><?= htmlspecialchars((string) $cr['reason'], ENT_QUOTES, 'UTF-8') ?></td>
+                  <td style="font-size: 0.84rem;"><?= htmlspecialchars((string) ($cr['reporter_name'] ?? 'User'), ENT_QUOTES, 'UTF-8') ?></td>
+                  <td><?= $renderStatusBadge((string) ($cr['status'] ?? 'pending')) ?></td>
+                  <td style="text-align: right;"><?= $renderCommunityActions('comment', (int) $cr['id'], (string) ($cr['status'] ?? 'pending'), (string) ($csrfToken ?? '')) ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+
+    <div id="user-reports" style="padding-top: 20px; border-top: 1px solid rgba(15,23,42,0.08);">
+      <h2 style="font-size: 1.05rem; font-weight: 800; margin: 0 0 12px; color: var(--text-dark);">👤 User Account Reports (<?= count($usrList) ?>)</h2>
+      <?php if (empty($usrList)): ?>
+        <p style="font-size: 0.88rem; color: var(--text-muted); margin: 0;">No user account reports submitted.</p>
+      <?php else: ?>
+        <div class="table-responsive">
+          <table class="data-table" style="width: 100%; border-collapse: collapse;">
+            <thead><tr><th>Reported User</th><th>Reason</th><th>Reporter</th><th>Status</th><th style="text-align: right;">Actions</th></tr></thead>
+            <tbody>
+              <?php foreach ($usrList as $ur): ?>
+                <tr>
+                  <td>
+                    <a href="/admin/users/<?= (int) ($ur['reported_user_id'] ?? 0) ?>/view" style="font-weight: 700; color: var(--primary-color); text-decoration: none;">
+                      <?= htmlspecialchars((string) ($ur['target_name'] ?? 'User'), ENT_QUOTES, 'UTF-8') ?> →
+                    </a>
+                  </td>
+                  <td style="font-size: 0.84rem; color: #dc2626; font-weight: 700;"><?= htmlspecialchars((string) $ur['reason'], ENT_QUOTES, 'UTF-8') ?></td>
+                  <td style="font-size: 0.84rem;"><?= htmlspecialchars((string) ($ur['reporter_name'] ?? 'User'), ENT_QUOTES, 'UTF-8') ?></td>
+                  <td><?= $renderStatusBadge((string) ($ur['status'] ?? 'pending')) ?></td>
+                  <td style="text-align: right;"><?= $renderCommunityActions('user', (int) $ur['id'], (string) ($ur['status'] ?? 'pending'), (string) ($csrfToken ?? '')) ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
   <?php endif; ?>
 
   <!-- Pagination Controls -->
@@ -353,8 +504,8 @@
 <!-- ==================== MODALS ==================== -->
 
 <!-- Modal 1: Post Reports Inspection Modal (Details on all reports for a post) -->
-<div id="inspectReportsModal" class="modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 10000; align-items: center; justify-content: center; padding: 20px;">
-  <div class="glass-panel" style="width: 100%; max-width: 680px; max-height: 85vh; overflow-y: auto; background: #ffffff; border-radius: var(--radius-xl); box-shadow: var(--glass-shadow-dropdown); padding: 28px; position: relative;">
+<div id="inspectReportsModal" class="admin-modal-overlay" style="display: none;">
+  <div class="admin-modal-card" style="width: 100%; max-width: 680px; max-height: 85vh; overflow-y: auto; padding: 28px; position: relative;">
     <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; border-bottom: 1px solid rgba(0,0,0,0.08); padding-bottom: 12px;">
       <div>
         <h3 id="inspectModalTitle" style="font-size: 1.25rem; font-weight: 800; color: var(--text-dark); margin: 0;">Reports for Article</h3>
@@ -374,8 +525,8 @@
 </div>
 
 <!-- Modal 2: Moderate Action Prompt Modal (Dismiss / Action Taken with Notes) -->
-<div id="moderateNoteModal" class="modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 10000; align-items: center; justify-content: center; padding: 20px;">
-  <div class="glass-panel" style="width: 100%; max-width: 480px; background: #ffffff; border-radius: var(--radius-lg); box-shadow: var(--glass-shadow-dropdown); padding: 24px; position: relative;">
+<div id="moderateNoteModal" class="admin-modal-overlay" style="display: none;">
+  <div class="admin-modal-card" style="width: 100%; max-width: 480px; padding: 24px; position: relative;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
       <h3 id="moderateModalTitle" style="font-size: 1.15rem; font-weight: 800; color: var(--text-dark); margin: 0;">Update Report</h3>
       <button type="button" onclick="closeModerateModal()" style="border: none; background: transparent; font-size: 1.3rem; color: var(--text-muted); cursor: pointer;">✕</button>
@@ -401,8 +552,8 @@
 </div>
 
 <!-- Modal 3: Unpublish Confirmation Modal -->
-<div id="unpublishConfirmModal" class="modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 10000; align-items: center; justify-content: center; padding: 20px;">
-  <div class="glass-panel" style="width: 100%; max-width: 520px; background: #ffffff; border-radius: var(--radius-lg); box-shadow: var(--glass-shadow-dropdown); padding: 26px; position: relative;">
+<div id="unpublishConfirmModal" class="admin-modal-overlay" style="display: none;">
+  <div class="admin-modal-card" style="width: 100%; max-width: 520px; padding: 26px; position: relative;">
     <div style="display: flex; gap: 14px; align-items: flex-start; margin-bottom: 16px;">
       <div style="width: 44px; height: 44px; border-radius: 50%; background: #fee2e2; color: #dc2626; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; flex-shrink: 0;">
         ⚠️
@@ -434,6 +585,22 @@
 </div>
 
 <script>
+function openReportedModal(modal) {
+  if (!modal) return;
+  if (modal.parentNode !== document.body) {
+    document.body.appendChild(modal);
+  }
+  modal.style.display = 'flex';
+  modal.classList.add('open');
+}
+
+function closeReportedModal(id) {
+  const modal = document.getElementById(id);
+  if (!modal) return;
+  modal.classList.remove('open');
+  modal.style.display = 'none';
+}
+
 function inspectPostReports(postId, postTitle) {
   const modal = document.getElementById('inspectReportsModal');
   const title = document.getElementById('inspectModalTitle');
@@ -443,7 +610,7 @@ function inspectPostReports(postId, postTitle) {
   title.textContent = 'Reports for: ' + postTitle;
   subtitle.textContent = 'Article ID #' + postId;
   body.innerHTML = '<div style="text-align: center; padding: 24px; color: var(--text-muted);">Fetching reports...</div>';
-  modal.style.display = 'flex';
+  openReportedModal(modal);
 
   fetch('/api/admin/reports/posts/' + postId)
     .then(r => r.json())
@@ -484,7 +651,7 @@ function inspectPostReports(postId, postTitle) {
 }
 
 function closeInspectModal() {
-  document.getElementById('inspectReportsModal').style.display = 'none';
+  closeReportedModal('inspectReportsModal');
 }
 
 function promptDismissReport(reportId) {
@@ -500,7 +667,7 @@ function promptDismissReport(reportId) {
   submitBtn.textContent = 'Confirm Dismissal';
   submitBtn.className = 'btn btn-secondary btn-sm btn-pill';
 
-  modal.style.display = 'flex';
+  openReportedModal(modal);
 }
 
 function promptActionTaken(reportId) {
@@ -516,22 +683,22 @@ function promptActionTaken(reportId) {
   submitBtn.textContent = 'Mark Action Taken';
   submitBtn.className = 'btn btn-primary btn-sm btn-pill';
 
-  modal.style.display = 'flex';
+  openReportedModal(modal);
 }
 
 function closeModerateModal() {
-  document.getElementById('moderateNoteModal').style.display = 'none';
+  closeReportedModal('moderateNoteModal');
 }
 
 function confirmUnpublishPost(postId, postTitle) {
   const modal = document.getElementById('unpublishConfirmModal');
   const form = document.getElementById('unpublishActionForm');
   form.action = '/admin/reports/posts/' + postId + '/unpublish';
-  modal.style.display = 'flex';
+  openReportedModal(modal);
 }
 
 function closeUnpublishModal() {
-  document.getElementById('unpublishConfirmModal').style.display = 'none';
+  closeReportedModal('unpublishConfirmModal');
 }
 
 function escapeHtml(text) {
@@ -541,12 +708,23 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
-// Close modals when pressing Escape key
+// Close modals when pressing Escape key or clicking backdrop
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     closeInspectModal();
     closeModerateModal();
     closeUnpublishModal();
+  }
+});
+
+['inspectReportsModal', 'moderateNoteModal', 'unpublishConfirmModal'].forEach((id) => {
+  const overlay = document.getElementById(id);
+  if (overlay) {
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) {
+        closeReportedModal(id);
+      }
+    });
   }
 });
 </script>

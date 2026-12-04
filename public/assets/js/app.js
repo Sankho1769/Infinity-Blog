@@ -257,8 +257,8 @@
       // Safe fallback if history API is restricted
     }
 
-    // Auto-dismiss static flash alert banners after 5 seconds
-    document.querySelectorAll('.alert-banner').forEach(banner => {
+    // Auto-dismiss transient flash alert banners after 5 seconds (only dismissible flash notifications, never persistent form containers)
+    document.querySelectorAll('.alert-banner.alert-dismissible, .alert-banner[data-auto-dismiss="true"]').forEach(banner => {
       setTimeout(() => {
         banner.style.opacity = '0';
         banner.style.transform = 'translateY(-6px)';
@@ -1882,6 +1882,42 @@
       }
     };
 
+    function showModalBackdrop(modal) {
+      if (!modal) return;
+      if (modal.parentNode !== document.body) {
+        document.body.appendChild(modal);
+      }
+      modal.style.display = 'flex';
+      modal.classList.add('open');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function hideModalBackdrop(modal) {
+      if (!modal) return;
+      modal.classList.remove('open');
+      modal.style.display = 'none';
+      document.body.style.overflow = '';
+    }
+
+    function setReportFeedback(feedbackEl, message, kind = 'error') {
+      if (!feedbackEl) return;
+      feedbackEl.style.display = 'block';
+      if (kind === 'success') {
+        feedbackEl.style.background = '#ecfdf5';
+        feedbackEl.style.color = '#065f46';
+        feedbackEl.style.border = '1px solid #a7f3d0';
+      } else if (kind === 'info') {
+        feedbackEl.style.background = '#eff6ff';
+        feedbackEl.style.color = '#1e40af';
+        feedbackEl.style.border = '1px solid #bfdbfe';
+      } else {
+        feedbackEl.style.background = '#fef2f2';
+        feedbackEl.style.color = '#991b1b';
+        feedbackEl.style.border = '1px solid #fecaca';
+      }
+      feedbackEl.textContent = message;
+    }
+
     // Global Report Post Handlers
     window.openReportPostModal = function (postId, postTitle) {
       const modal = document.getElementById('report-article-modal');
@@ -1916,8 +1952,7 @@
         feedback.textContent = '';
       }
 
-      modal.style.display = 'flex';
-      document.body.style.overflow = 'hidden';
+      showModalBackdrop(modal);
 
       const reasonSelect = document.getElementById('reportReasonSelect');
       if (reasonSelect) {
@@ -1928,10 +1963,11 @@
     window.closeReportPostModal = function () {
       const modal = document.getElementById('report-article-modal');
       if (!modal) return;
-      modal.style.display = 'none';
-      document.body.style.overflow = '';
+      hideModalBackdrop(modal);
       const form = document.getElementById('reportPostForm');
       if (form) form.reset();
+      const counter = document.getElementById('reportCharCounter');
+      if (counter) counter.textContent = '0 / 500';
       const feedback = document.getElementById('reportFormFeedback');
       if (feedback) {
         feedback.style.display = 'none';
@@ -2014,27 +2050,23 @@
           })
         });
 
+        if (res.status === 401) {
+          window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+          return;
+        }
+
         const data = await res.json();
+        const payload = (data && data.data) ? data.data : (data || {});
         if (res.ok) {
-          if (feedback) {
-            feedback.style.display = 'block';
-            feedback.style.background = '#ecfdf5';
-            feedback.style.color = '#065f46';
-            feedback.style.border = '1px solid #a7f3d0';
-            feedback.textContent = 'Thank you. Your report has been submitted for moderation review.';
-          }
+          const isDuplicate = Boolean(payload.duplicate);
+          const msg = payload.message || 'Thank you. Your report has been submitted for moderation review.';
+          setReportFeedback(feedback, msg, isDuplicate ? 'info' : 'success');
           setTimeout(() => {
             closeReportPostModal();
-            showAlert('Thank you. The post has been flagged for moderation.', 'success');
+            showAlert(msg, 'success');
           }, 1200);
         } else {
-          if (feedback) {
-            feedback.style.display = 'block';
-            feedback.style.background = '#fef2f2';
-            feedback.style.color = '#991b1b';
-            feedback.style.border = '1px solid #fecaca';
-            feedback.textContent = data.error?.message || 'Could not submit report.';
-          }
+          setReportFeedback(feedback, data?.error?.message || payload.message || 'Could not submit report.', 'error');
         }
       } catch (err) {
         if (feedback) {
@@ -2067,8 +2099,7 @@
       const counter = document.getElementById('reportReviewCharCounter');
       if (counter) counter.textContent = '0 / 500';
 
-      modal.style.display = 'flex';
-      document.body.style.overflow = 'hidden';
+      showModalBackdrop(modal);
       const reasonSelect = document.getElementById('reportReviewReasonSelect');
       if (reasonSelect) reasonSelect.focus();
     };
@@ -2076,10 +2107,11 @@
     window.closeReportReviewModal = function () {
       const modal = document.getElementById('report-review-modal');
       if (!modal) return;
-      modal.style.display = 'none';
-      document.body.style.overflow = '';
+      hideModalBackdrop(modal);
       const form = document.getElementById('reportReviewForm');
       if (form) form.reset();
+      const counter = document.getElementById('reportReviewCharCounter');
+      if (counter) counter.textContent = '0 / 500';
       const feedback = document.getElementById('reportReviewFormFeedback');
       if (feedback) {
         feedback.style.display = 'none';
@@ -2141,33 +2173,25 @@
           body: JSON.stringify({ reason, explanation })
         });
 
+        if (res.status === 401) {
+          window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+          return;
+        }
+
         const data = await res.json();
+        const payload = (data && data.data) ? data.data : (data || {});
         if (res.ok) {
-          if (feedback) {
-            feedback.style.display = 'block';
-            feedback.style.background = '#ecfdf5';
-            feedback.style.color = '#065f46';
-            feedback.textContent = 'Thank you. Your report has been submitted for moderation review.';
-          }
+          const msg = payload.message || 'Thank you. Your report has been submitted for moderation review.';
+          setReportFeedback(feedback, msg, 'success');
           setTimeout(() => {
             closeReportReviewModal();
             showAlert('Review flagged for moderation. Thank you for keeping our community safe.', 'success');
           }, 1200);
         } else {
-          if (feedback) {
-            feedback.style.display = 'block';
-            feedback.style.background = '#fef2f2';
-            feedback.style.color = '#991b1b';
-            feedback.textContent = data.error?.message || 'Could not submit report.';
-          }
+          setReportFeedback(feedback, data?.error?.message || payload.message || 'Could not submit report.', 'error');
         }
       } catch (err) {
-        if (feedback) {
-          feedback.style.display = 'block';
-          feedback.style.background = '#fef2f2';
-          feedback.style.color = '#991b1b';
-          feedback.textContent = 'Network error occurred while submitting report.';
-        }
+        setReportFeedback(feedback, 'Network error occurred while submitting report.', 'error');
       } finally {
         if (btn) {
           btn.disabled = false;
@@ -2175,6 +2199,18 @@
         }
       }
     };
+
+    ['report-article-modal', 'report-review-modal'].forEach((modalId) => {
+      const overlay = document.getElementById(modalId);
+      if (overlay) {
+        overlay.addEventListener('click', (e) => {
+          if (e.target === overlay) {
+            if (modalId === 'report-article-modal') closeReportPostModal();
+            else closeReportReviewModal();
+          }
+        });
+      }
+    });
 
     window.handleFeedScore = async function (e, postId, scoreVal) {
       if (e) {

@@ -102,12 +102,13 @@ declare(strict_types=1);
 </div>
 
 <!-- Report Comment Modal -->
-<div id="commentReportModal" class="comment-report-modal-backdrop" style="display: none;" onclick="closeCommentReportModal(event)">
-  <div class="comment-report-modal glass-panel" onclick="event.stopPropagation()">
+<div id="commentReportModal" class="admin-modal-overlay" style="display: none;" onclick="closeCommentReportModal(event)">
+  <div class="admin-modal-card" style="width: min(440px, 92vw); padding: 24px;" onclick="event.stopPropagation()">
     <div class="report-modal-header">
       <h4>Report Comment</h4>
       <button type="button" class="close-report-btn" onclick="closeCommentReportModal()">✕</button>
     </div>
+    <div id="commentReportFeedback" style="display: none; padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem; font-weight: 600;"></div>
     <form id="commentReportForm" onsubmit="submitCommentReport(event)">
       <input type="hidden" id="reportCommentId" value="">
       <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 12px;">Help us understand why this comment violates community standards:</p>

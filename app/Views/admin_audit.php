@@ -1,3 +1,4 @@
+<?php require __DIR__ . '/partials/admin_nav.php'; ?>
 <!-- Audit Logs Viewer (Admin) -->
 <div class="dashboard-header dashboard-page-bg">
   <div>

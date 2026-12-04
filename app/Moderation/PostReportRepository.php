@@ -136,11 +136,23 @@ final class PostReportRepository
 
         $reportId = (int) $this->pdo->lastInsertId();
 
-        // 8. Log report creation to audit log if available
+        // 8. Log report creation to audit log and notify administrators
         $this->writeAudit($reporterId, 'post_report_created', 'post_report', $reportId, [
             'post_id' => $postId,
             'reason' => $reason,
         ]);
+
+        try {
+            $postTitle = mb_substr((string) ($post['title'] ?? 'Article'), 0, 70);
+            (new \InfinityBlog\Social\NotificationRepository($this->pdo))->notifyAdmins(
+                $reporterId,
+                'post_report',
+                $postId,
+                'New article report for "' . $postTitle . '" (' . $reason . ').'
+            );
+        } catch (Throwable) {
+            // Best-effort admin notification
+        }
 
         return [
             'status' => 'created',
@@ -206,8 +218,11 @@ final class PostReportRepository
         }
 
         if (!empty($filters['search'])) {
-            $conditions[] = '(p.title LIKE :search OR pr.explanation LIKE :search OR author.display_name LIKE :search)';
-            $params['search'] = '%' . $filters['search'] . '%';
+            $conditions[] = '(p.title LIKE :search1 OR pr.explanation LIKE :search2 OR author.display_name LIKE :search3)';
+            $like = '%' . $filters['search'] . '%';
+            $params['search1'] = $like;
+            $params['search2'] = $like;
+            $params['search3'] = $like;
         }
 
         if (!empty($filters['from_date'])) {
@@ -286,8 +301,10 @@ final class PostReportRepository
         }
 
         if (!empty($filters['search'])) {
-            $conditions[] = '(p.title LIKE :search OR author.display_name LIKE :search)';
-            $params['search'] = '%' . $filters['search'] . '%';
+            $conditions[] = '(p.title LIKE :search1 OR author.display_name LIKE :search2)';
+            $like = '%' . $filters['search'] . '%';
+            $params['search1'] = $like;
+            $params['search2'] = $like;
         }
 
         $whereClause = $conditions !== [] ? 'WHERE ' . implode(' AND ', $conditions) : '';
@@ -372,14 +389,15 @@ final class PostReportRepository
         $cleanNotes = $notes !== null ? trim($notes) : null;
 
         $stmt = $this->pdo->prepare(
-            'UPDATE post_reports SET status = :status, reviewed_by = :aid, reviewed_at = :now, ' .
-            'moderation_notes = :notes, updated_at = :now WHERE id = :id'
+            'UPDATE post_reports SET status = :status, reviewed_by = :aid, reviewed_at = :reviewed_at, ' .
+            'moderation_notes = :notes, updated_at = :updated_at WHERE id = :id'
         );
         $stmt->execute([
             'status' => $newStatus,
             'aid' => $adminId,
-            'now' => $now,
+            'reviewed_at' => $now,
             'notes' => $cleanNotes,
+            'updated_at' => $now,
             'id' => $reportId,
         ]);
 
@@ -407,15 +425,16 @@ final class PostReportRepository
         $cleanNotes = $notes !== null ? trim($notes) : null;
 
         $stmt = $this->pdo->prepare(
-            'UPDATE post_reports SET status = :status, reviewed_by = :aid, reviewed_at = :now, ' .
-            'moderation_notes = COALESCE(:notes, moderation_notes), updated_at = :now ' .
+            'UPDATE post_reports SET status = :status, reviewed_by = :aid, reviewed_at = :reviewed_at, ' .
+            'moderation_notes = COALESCE(:notes, moderation_notes), updated_at = :updated_at ' .
             'WHERE post_id = :pid AND status IN (\'pending\', \'under_review\')'
         );
         $stmt->execute([
             'status' => $newStatus,
             'aid' => $adminId,
-            'now' => $now,
+            'reviewed_at' => $now,
             'notes' => $cleanNotes,
+            'updated_at' => $now,
             'pid' => $postId,
         ]);
 

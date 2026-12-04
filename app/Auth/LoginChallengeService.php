@@ -19,7 +19,21 @@ final class LoginChallengeService
     {
         $this->pdo = $pdo;
         $this->mailer = $mailer ?? new MailerService();
-        $this->secretKey = $secretKey ?? self::resolveSecretKey();
+        $this->secretKey = self::normalizeSecretKey($secretKey);
+    }
+
+    private static function normalizeSecretKey(?string $secretKey): string
+    {
+        if ($secretKey !== null && strlen($secretKey) === 32 && !ctype_xdigit($secretKey)) {
+            return $secretKey;
+        }
+        if ($secretKey !== null && preg_match('/^[a-f0-9]{64}$/i', $secretKey) === 1) {
+            return hash_hkdf('sha256', (string) hex2bin($secretKey), 32, 'auth-challenge-secret', 'infinity-blog-challenge-v1');
+        }
+        if ($secretKey !== null && $secretKey !== '') {
+            return hash('sha256', $secretKey, true);
+        }
+        return self::resolveSecretKey();
     }
 
     public function mailer(): MailerService

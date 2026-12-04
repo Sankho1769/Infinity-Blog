@@ -51,9 +51,68 @@
       </div>
     </div>
 
-    <!-- 2. Community Post Composer -->
+    <!-- 1b. Official Admin Platform Notices -->
+    <?php if (($_GET['notice_posted'] ?? '') === '1'): ?>
+      <div class="glass-panel admin-feedback-banner ok" style="margin-bottom: 14px;">
+        <span>✅</span>
+        <div>Official platform notice published and pinned to the feed.</div>
+      </div>
+    <?php endif; ?>
+
+    <?php if (!empty($activeNotices)): ?>
+      <div class="public-notices-stack" aria-label="Official Platform Notices">
+        <?php foreach ($activeNotices as $notice): ?>
+          <?php $nSev = (string) ($notice['severity'] ?? 'info'); ?>
+          <article class="glass-panel public-notice-banner sev-<?= htmlspecialchars($nSev, ENT_QUOTES, 'UTF-8') ?>">
+            <div class="public-notice-top">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="notice-sev-badge sev-<?= htmlspecialchars($nSev, ENT_QUOTES, 'UTF-8') ?>">📢 OFFICIAL NOTICE · <?= htmlspecialchars(strtoupper($nSev), ENT_QUOTES, 'UTF-8') ?></span>
+                <?php if (!empty($notice['is_pinned'])): ?>
+                  <span class="badge badge-category" style="font-size: 0.7rem;">📌 Pinned</span>
+                <?php endif; ?>
+              </div>
+              <time style="font-size: 0.76rem; color: var(--text-muted);">
+                <?= !empty($notice['created_at']) ? date('M j, Y', strtotime((string) $notice['created_at'])) : '' ?>
+              </time>
+            </div>
+            <h2 class="public-notice-title"><?= htmlspecialchars((string) $notice['title'], ENT_QUOTES, 'UTF-8') ?></h2>
+            <p class="public-notice-body"><?= nl2br(htmlspecialchars((string) $notice['body'], ENT_QUOTES, 'UTF-8')) ?></p>
+          </article>
+        <?php endforeach; ?>
+      </div>
+    <?php endif; ?>
+
+    <!-- 2. Community Post Composer (or Notice-Only Composer for Admins) -->
     <div class="feed-composer-card glass-panel" id="feed-composer-card">
-      <?php if (!empty($currentUser)): ?>
+      <?php if (!empty($currentUser) && ($currentUser['role'] ?? '') === 'admin'): ?>
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+          <div style="display: inline-flex; align-items: center; gap: 8px;">
+            <span class="notice-sev-badge sev-important">📢 ADMIN NOTICE MODE</span>
+            <span style="font-size: 0.82rem; color: var(--text-muted);">Administrators publish official notices only (articles/posts are for authors).</span>
+          </div>
+          <a href="/admin/dashboard#admin-notices" class="section-link" style="font-size: 0.82rem;">Manage Notices →</a>
+        </div>
+        <form method="POST" action="/admin/notices" style="display: flex; flex-direction: column; gap: 10px;">
+          <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) ($csrfToken ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+          <input type="hidden" name="return_to" value="/">
+          <div style="display: grid; grid-template-columns: 1fr 160px; gap: 10px;">
+            <input type="text" name="title" class="form-input" maxlength="180" required placeholder="Official notice title...">
+            <select name="severity" class="form-select" aria-label="Notice severity">
+              <option value="info">ℹ️ Info</option>
+              <option value="important">📢 Important</option>
+              <option value="warning">⚠️ Warning</option>
+              <option value="maintenance">🛠️ Maintenance</option>
+            </select>
+          </div>
+          <textarea name="body" class="form-input" rows="2" maxlength="4000" required placeholder="Write an official platform announcement for readers and authors..."></textarea>
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--text-muted); cursor: pointer;">
+              <input type="checkbox" name="is_pinned" value="1" checked> Pin at top
+            </label>
+            <button type="submit" class="btn btn-primary btn-pill btn-sm">📢 Publish Notice</button>
+          </div>
+        </form>
+      <?php elseif (!empty($currentUser)): ?>
         <?php
           $myAvatar = !empty($currentUser['avatar_url']) ? $currentUser['avatar_url'] : \InfinityBlog\Posts\ArticleImageHelper::resolveAvatarUrl($currentUser['avatar_path'] ?? null);
           $myInitial = strtoupper(mb_substr($currentUser['display_name'] ?? $currentUser['username'] ?? 'U', 0, 1));

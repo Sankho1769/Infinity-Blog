@@ -155,6 +155,9 @@ final class PostController
         if (is_array($author)) {
             return $author;
         }
+        if ($author->role === 'admin') {
+            return $this->error(403, 'ADMIN_NOTICE_ONLY', 'Administrators can only publish official notices, not articles or drafts.');
+        }
         $csrf = $this->requireCsrf($request);
         if ($csrf !== null) {
             return $csrf;

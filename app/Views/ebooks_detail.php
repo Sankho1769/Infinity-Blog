@@ -263,8 +263,8 @@ $uploaderInitial = strtoupper(mb_substr($ebook['uploader_name'] ?? 'M', 0, 1));
 </div>
 
 <!-- Modal: Report eBook -->
-<div id="reportModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
-  <div class="glass-panel" style="width: 100%; max-width: 480px; padding: 28px; border-radius: 20px; background: #fff; margin: 20px; border: 1px solid var(--glass-border);">
+<div id="ebookReportModal" class="admin-modal-overlay" style="display: none;">
+  <div class="admin-modal-card" style="width: 100%; max-width: 480px; padding: 28px; border-radius: 20px; position: relative;">
     <h3 style="font-size: 1.3rem; font-weight: 700; margin: 0 0 10px; color: var(--text-main); display: flex; align-items: center; gap: 8px;">
       <span>🚩</span> Report this eBook
     </h3>
@@ -272,12 +272,14 @@ $uploaderInitial = strtoupper(mb_substr($ebook['uploader_name'] ?? 'M', 0, 1));
       Help maintain community safety and copyright integrity. Our moderation team reviews all reports.
     </p>
 
-    <form id="reportForm" onsubmit="submitEbookReport(event)">
+    <div id="ebookReportFeedback" style="display: none; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 0.88rem; font-weight: 600;"></div>
+
+    <form id="ebookReportForm" onsubmit="submitEbookReport(event)">
       <div style="margin-bottom: 16px;">
-        <label class="form-label" style="display: block; font-weight: 700; margin-bottom: 6px; color: var(--text-main);">
+        <label for="ebookReportReason" class="form-label" style="display: block; font-weight: 700; margin-bottom: 6px; color: var(--text-main);">
           Reason for reporting *
         </label>
-        <select id="reportReason" required class="form-input" style="width: 100%; border-radius: 12px; height: 42px;">
+        <select id="ebookReportReason" required class="form-input" style="width: 100%; border-radius: 12px; height: 42px;">
           <option value="">Select a reason</option>
           <option value="copyright">Copyright Infringement / Unauthorized Upload</option>
           <option value="inappropriate">Inappropriate, Explicit, or Hate Content</option>
@@ -288,15 +290,15 @@ $uploaderInitial = strtoupper(mb_substr($ebook['uploader_name'] ?? 'M', 0, 1));
       </div>
 
       <div style="margin-bottom: 24px;">
-        <label class="form-label" style="display: block; font-weight: 700; margin-bottom: 6px; color: var(--text-main);">
+        <label for="ebookReportExplanation" class="form-label" style="display: block; font-weight: 700; margin-bottom: 6px; color: var(--text-main);">
           Explanation &amp; Details <span style="font-weight: 400; font-size: 0.85rem; color: var(--text-muted);">(Optional)</span>
         </label>
-        <textarea id="reportExplanation" rows="3" class="form-input" placeholder="Provide additional context or links to original work..." style="width: 100%; border-radius: 12px;"></textarea>
+        <textarea id="ebookReportExplanation" rows="3" maxlength="1000" class="form-input" placeholder="Provide additional context or links to original work..." style="width: 100%; border-radius: 12px;"></textarea>
       </div>
 
       <div style="display: flex; justify-content: flex-end; gap: 10px;">
         <button type="button" class="btn btn-secondary" onclick="closeReportModal()" style="border-radius: 10px;">Cancel</button>
-        <button type="submit" id="reportSubmitBtn" class="btn btn-primary" style="border-radius: 10px; font-weight: 700;">Submit Report</button>
+        <button type="submit" id="ebookReportSubmitBtn" class="btn btn-danger" style="border-radius: 10px; font-weight: 700;">Submit Report</button>
       </div>
     </form>
   </div>
@@ -343,27 +345,51 @@ async function toggleSaveEbook(ebookId) {
 
 // Reporting Modal
 function openReportModal() {
-  document.getElementById('reportModal').style.display = 'flex';
+  const modal = document.getElementById('ebookReportModal');
+  if (!modal) return;
+  if (modal.parentNode !== document.body) {
+    document.body.appendChild(modal);
+  }
+  const fb = document.getElementById('ebookReportFeedback');
+  if (fb) { fb.style.display = 'none'; fb.textContent = ''; }
+  modal.style.display = 'flex';
+  modal.classList.add('open');
+  document.body.style.overflow = 'hidden';
 }
 function closeReportModal() {
-  document.getElementById('reportModal').style.display = 'none';
+  const modal = document.getElementById('ebookReportModal');
+  if (!modal) return;
+  modal.classList.remove('open');
+  modal.style.display = 'none';
+  document.body.style.overflow = '';
 }
+
+(function () {
+  const overlay = document.getElementById('ebookReportModal');
+  if (overlay) {
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeReportModal(); });
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeReportModal(); });
+})();
 
 async function submitEbookReport(e) {
   e.preventDefault();
-  const btn = document.getElementById('reportSubmitBtn');
+  const btn = document.getElementById('ebookReportSubmitBtn');
+  const fb = document.getElementById('ebookReportFeedback');
   btn.disabled = true;
   btn.textContent = 'Submitting...';
 
-  const reason = document.getElementById('reportReason').value;
-  const explanation = document.getElementById('reportExplanation').value;
+  const reason = document.getElementById('ebookReportReason').value;
+  const explanation = document.getElementById('ebookReportExplanation').value;
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
   try {
     const res = await fetch('/api/ebooks/<?= $id ?>/report', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Accept': 'application/json'
+        'Accept': 'application/json',
+        'X-CSRF-Token': csrf
       },
       body: JSON.stringify({ reason, explanation })
     });
@@ -374,14 +400,31 @@ async function submitEbookReport(e) {
     }
 
     const data = await res.json();
-    if (res.ok) {
-      alert(data.message || 'Report received. Thank you.');
-      closeReportModal();
+    const errText = (typeof data.error === 'string' ? data.error : data.error?.message) || data.message;
+    if (res.ok && data.success !== false) {
+      if (fb) {
+        fb.style.display = 'block';
+        fb.style.background = data.duplicate ? '#eff6ff' : '#ecfdf5';
+        fb.style.color = data.duplicate ? '#1e40af' : '#065f46';
+        fb.textContent = data.message || 'Report received. Thank you.';
+      }
+      document.getElementById('ebookReportForm')?.reset();
+      setTimeout(() => closeReportModal(), 1200);
     } else {
-      alert(data.error || 'Failed to submit report.');
+      if (fb) {
+        fb.style.display = 'block';
+        fb.style.background = '#fef2f2';
+        fb.style.color = '#991b1b';
+        fb.textContent = errText || 'Failed to submit report.';
+      }
     }
   } catch (err) {
-    alert('Network error submitting report.');
+    if (fb) {
+      fb.style.display = 'block';
+      fb.style.background = '#fef2f2';
+      fb.style.color = '#991b1b';
+      fb.textContent = 'Network error submitting report.';
+    }
   } finally {
     btn.disabled = false;
     btn.textContent = 'Submit Report';

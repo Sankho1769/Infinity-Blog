@@ -196,13 +196,19 @@
               </div>
               <div class="header-dropdown-sep"></div>
               <a href="/profile" class="header-dropdown-link"><span class="hdr-item-icon">👤</span> My Profile</a>
-              <a href="/posts/manage" class="header-dropdown-link"><span class="hdr-item-icon">📄</span> My Articles</a>
+              <a href="/posts/manage" class="header-dropdown-link"><span class="hdr-item-icon">📄</span> <?= (($currentUser['role'] ?? '') === 'admin') ? 'Moderate Articles' : 'My Articles' ?></a>
               <a href="/ebooks" class="header-dropdown-link"><span class="hdr-item-icon">📚</span> eBook Library</a>
               <a href="/ebooks/manage" class="header-dropdown-link"><span class="hdr-item-icon">📖</span> My Uploaded eBooks</a>
               <a href="/library" class="header-dropdown-link"><span class="hdr-item-icon">🔖</span> Reading Library</a>
-              <a href="/posts/new" class="header-dropdown-link"><span class="hdr-item-icon">✍️</span> Create Post</a>
+              <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
+                <a href="/admin/dashboard#admin-notices" class="header-dropdown-link"><span class="hdr-item-icon">📢</span> Post Official Notice</a>
+              <?php else: ?>
+                <a href="/posts/new" class="header-dropdown-link"><span class="hdr-item-icon">✍️</span> Create Post</a>
+              <?php endif; ?>
               <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
                 <div class="header-dropdown-sep"></div>
+                <a href="/admin/dashboard" class="header-dropdown-link"><span class="hdr-item-icon">📊</span> Admin Overview</a>
+                <a href="/admin/communities-page" class="header-dropdown-link"><span class="hdr-item-icon">🏘️</span> Groups &amp; Members</a>
                 <a href="/admin/reported-posts-page" class="header-dropdown-link"><span class="hdr-item-icon">🚩</span> Reported Posts</a>
                 <a href="/admin/categories-page" class="header-dropdown-link"><span class="hdr-item-icon">📁</span> Categories Admin</a>
                 <a href="/admin/users-page" class="header-dropdown-link"><span class="hdr-item-icon">👥</span> Users Management</a>
@@ -372,7 +378,7 @@
                   <span class="sidebar-link-icon" aria-hidden="true">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" x2="8" y1="13" y2="13"></line><line x1="16" x2="8" y1="17" y2="17"></line><line x1="10" x2="8" y1="9" y2="9"></line></svg>
                   </span>
-                  <span class="sidebar-link-text">My Articles</span>
+                  <span class="sidebar-link-text"><?= (($currentUser['role'] ?? '') === 'admin') ? 'Moderate Articles' : 'My Articles' ?></span>
                 </a>
               </li>
               <li>
@@ -384,12 +390,19 @@
                 </a>
               </li>
               <li>
-                <a href="/posts/new" class="nav-link sidebar-create-highlight nav-create-btn <?= ($activeNav ?? '') === 'post_editor' ? 'active' : '' ?>">
+                <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
+                  <a href="/admin/dashboard#admin-notices" class="nav-link sidebar-create-highlight nav-create-btn <?= ($activeNav ?? '') === 'admin_overview' ? 'active' : '' ?>">
+                    <span class="sidebar-link-icon" aria-hidden="true">📢</span>
+                    <span class="sidebar-link-text">Post Notice</span>
+                  </a>
+                <?php else: ?>
+                  <a href="/posts/new" class="nav-link sidebar-create-highlight nav-create-btn <?= ($activeNav ?? '') === 'post_editor' ? 'active' : '' ?>">
                   <span class="sidebar-link-icon" aria-hidden="true">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="16"></line><line x1="8" x2="16" y1="12" y2="12"></line></svg>
                   </span>
                   <span class="sidebar-link-text">+ Create Post</span>
                 </a>
+                <?php endif; ?>
               </li>
             </ul>
           </div>
@@ -400,11 +413,13 @@
             <!-- Group 4: Administration -->
             <div class="sidebar-nav-group nav-dropdown" id="admin-nav-dropdown">
               <div class="sidebar-group-title">
-                <button type="button" class="sidebar-group-btn nav-link nav-dropdown-btn <?= in_array($activeNav ?? '', ['admin_categories', 'users', 'audit', 'contact_messages', 'reported_posts', 'reported_ebooks', 'ebook_moderation']) ? 'active' : '' ?>" id="admin-nav-dropdown-btn" aria-haspopup="true" aria-expanded="true">
+                <button type="button" class="sidebar-group-btn nav-link nav-dropdown-btn <?= in_array($activeNav ?? '', ['admin_overview', 'admin_communities', 'admin_categories', 'users', 'audit', 'contact_messages', 'reported_posts', 'reported_ebooks', 'ebook_moderation']) ? 'active' : '' ?>" id="admin-nav-dropdown-btn" aria-haspopup="true" aria-expanded="true">
                   Administration
                 </button>
               </div>
               <ul class="sidebar-nav-list" id="admin-nav-dropdown-menu">
+                <li><a href="/admin/dashboard" class="nav-link <?= ($activeNav ?? '') === 'admin_overview' ? 'active' : '' ?>"><span class="sidebar-link-icon" aria-hidden="true">📊</span> <span class="sidebar-link-text">Admin Overview</span></a></li>
+                <li><a href="/admin/communities-page" class="nav-link <?= ($activeNav ?? '') === 'admin_communities' ? 'active' : '' ?>"><span class="sidebar-link-icon" aria-hidden="true">🏘️</span> <span class="sidebar-link-text">Groups &amp; Members</span></a></li>
                 <li><a href="/admin/ebook-moderation" class="nav-link <?= ($activeNav ?? '') === 'ebook_moderation' ? 'active' : '' ?>"><span class="sidebar-link-icon" aria-hidden="true">📖</span> <span class="sidebar-link-text">eBook Moderation</span></a></li>
                 <li><a href="/admin/reported-posts-page" class="nav-link <?= ($activeNav ?? '') === 'reported_posts' ? 'active' : '' ?>"><span class="sidebar-link-icon" aria-hidden="true">🚩</span> <span class="sidebar-link-text">Reported Posts</span></a></li>
                 <li><a href="/admin/reported-ebooks-page" class="nav-link <?= ($activeNav ?? '') === 'reported_ebooks' ? 'active' : '' ?>"><span class="sidebar-link-icon" aria-hidden="true">📚</span> <span class="sidebar-link-text">Reported eBooks</span></a></li>
@@ -692,10 +707,17 @@
         <div class="mobile-nav-section-title">My Workspace</div>
         <ul class="mobile-nav-list">
           <li>
-            <a href="/posts/new" class="mobile-nav-link mobile-create-link">
+            <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
+              <a href="/admin/dashboard#admin-notices" class="mobile-nav-link mobile-create-link">
+                <span class="mobile-link-icon" aria-hidden="true">📢</span>
+                <span>Post Official Notice</span>
+              </a>
+            <?php else: ?>
+              <a href="/posts/new" class="mobile-nav-link mobile-create-link">
               <span class="mobile-link-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg></span>
               <span>+ Create New Post</span>
             </a>
+            <?php endif; ?>
           </li>
           <li>
             <a href="/posts/manage" class="mobile-nav-link <?= ($activeNav ?? '') === 'posts' ? 'active' : '' ?>">
@@ -729,6 +751,18 @@
         <div class="mobile-nav-section">
           <div class="mobile-nav-section-title">Administration</div>
           <ul class="mobile-nav-list">
+            <li>
+              <a href="/admin/dashboard" class="mobile-nav-link <?= ($activeNav ?? '') === 'admin_overview' ? 'active' : '' ?>">
+                <span class="mobile-link-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg></span>
+                <span>Admin Overview</span>
+              </a>
+            </li>
+            <li>
+              <a href="/admin/communities-page" class="mobile-nav-link <?= ($activeNav ?? '') === 'admin_communities' ? 'active' : '' ?>">
+                <span class="mobile-link-icon" aria-hidden="true">🏘️</span>
+                <span>Groups &amp; Members</span>
+              </a>
+            </li>
             <li>
               <a href="/admin/reported-posts-page" class="mobile-nav-link <?= ($activeNav ?? '') === 'reported_posts' ? 'active' : '' ?>">
                 <span class="mobile-link-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg></span>
@@ -967,7 +1001,7 @@
   </div>
 
   <!-- Global Report Article / Feed Post Modal -->
-  <div class="modal-backdrop" id="report-article-modal" role="dialog" aria-modal="true" aria-labelledby="reportModalTitle" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 10000; align-items: center; justify-content: center; padding: 20px;">
+  <div class="admin-modal-overlay" id="report-article-modal" role="dialog" aria-modal="true" aria-labelledby="reportModalTitle" style="display: none;">
     <div class="modal-card" style="max-width: 520px; width: 100%; border-radius: var(--radius-xl); background: #ffffff; padding: 28px; box-shadow: var(--glass-shadow-dropdown); position: relative;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px;">
         <div style="display: flex; align-items: center; gap: 10px;">
@@ -1023,7 +1057,7 @@
   </div>
 
   <!-- Global Report Reader Review Modal -->
-  <div class="modal-backdrop" id="report-review-modal" role="dialog" aria-modal="true" aria-labelledby="reportReviewModalTitle" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); z-index: 10000; align-items: center; justify-content: center; padding: 20px;">
+  <div class="admin-modal-overlay" id="report-review-modal" role="dialog" aria-modal="true" aria-labelledby="reportReviewModalTitle" style="display: none;">
     <div class="modal-card" style="max-width: 520px; width: 100%; border-radius: var(--radius-xl); background: #ffffff; padding: 28px; box-shadow: var(--glass-shadow-dropdown); position: relative;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px;">
         <div style="display: flex; align-items: center; gap: 10px;">

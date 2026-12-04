@@ -140,12 +140,12 @@ final class AuthController
     /** @return array{status: int, body: array<string, mixed>} */
     public function login(Request $request): array
     {
-        $csrfToken = $request->header('X-CSRF-Token') ?? $request->postParameter('csrf_token') ?? ($_POST['csrf_token'] ?? null);
+        $input = $request->input();
+        $csrfToken = $request->header('X-CSRF-Token') ?? $request->postParameter('csrf_token') ?? ($input['csrf_token'] ?? null) ?? ($_POST['csrf_token'] ?? null);
         if (!is_string($csrfToken) || !$this->sessions->validateCsrfToken($csrfToken)) {
             return $this->error(403, 'CSRF_INVALID', 'The request could not be verified.');
         }
 
-        $input = $request->input();
         $identifier = $input['identifier'] ?? null;
         $password = $input['password'] ?? null;
         $fields = [];
@@ -250,12 +250,12 @@ final class AuthController
     /** @return array{status: int, body: array<string, mixed>} */
     public function verifyChallenge(Request $request): array
     {
-        $csrfToken = $request->header('X-CSRF-Token') ?? $request->postParameter('csrf_token') ?? ($_POST['csrf_token'] ?? null);
+        $input = $request->input();
+        $csrfToken = $request->header('X-CSRF-Token') ?? $request->postParameter('csrf_token') ?? ($input['csrf_token'] ?? null) ?? ($_POST['csrf_token'] ?? null);
         if (!is_string($csrfToken) || !$this->sessions->validateCsrfToken($csrfToken)) {
             return $this->error(403, 'CSRF_INVALID', 'The request could not be verified.');
         }
 
-        $input = $request->input();
         $challengeToken = $input['challenge_token'] ?? null;
         $otp = $input['code'] ?? $input['otp'] ?? null;
 
@@ -313,12 +313,12 @@ final class AuthController
     /** @return array{status: int, body: array<string, mixed>} */
     public function resendChallenge(Request $request): array
     {
-        $csrfToken = $request->header('X-CSRF-Token') ?? $request->postParameter('csrf_token') ?? ($_POST['csrf_token'] ?? null);
+        $input = $request->input();
+        $csrfToken = $request->header('X-CSRF-Token') ?? $request->postParameter('csrf_token') ?? ($input['csrf_token'] ?? null) ?? ($_POST['csrf_token'] ?? null);
         if (!is_string($csrfToken) || !$this->sessions->validateCsrfToken($csrfToken)) {
             return $this->error(403, 'CSRF_INVALID', 'The request could not be verified.');
         }
 
-        $input = $request->input();
         $challengeToken = $input['challenge_token'] ?? null;
         if (!is_string($challengeToken) || trim($challengeToken) === '') {
             return $this->error(422, 'VALIDATION_ERROR', 'Challenge token is missing.');
@@ -364,12 +364,12 @@ final class AuthController
     /** @return array{status: int, body: array<string, mixed>} */
     public function forgotPassword(Request $request): array
     {
-        $csrfToken = $request->header('X-CSRF-Token') ?? $request->postParameter('csrf_token') ?? ($_POST['csrf_token'] ?? null);
+        $input = $request->input();
+        $csrfToken = $request->header('X-CSRF-Token') ?? $request->postParameter('csrf_token') ?? ($input['csrf_token'] ?? null) ?? ($_POST['csrf_token'] ?? null);
         if (!is_string($csrfToken) || !$this->sessions->validateCsrfToken($csrfToken)) {
             return $this->error(403, 'CSRF_INVALID', 'The request could not be verified.');
         }
 
-        $input = $request->input();
         $identifier = $input['identifier'] ?? ($input['email'] ?? null);
         if (!is_string($identifier) || trim($identifier) === '') {
             return $this->error(422, 'VALIDATION_ERROR', 'Please enter your email or username.');
@@ -395,12 +395,12 @@ final class AuthController
     /** @return array{status: int, body: array<string, mixed>} */
     public function resetPassword(Request $request): array
     {
-        $csrfToken = $request->header('X-CSRF-Token') ?? $request->postParameter('csrf_token') ?? ($_POST['csrf_token'] ?? null);
+        $input = $request->input();
+        $csrfToken = $request->header('X-CSRF-Token') ?? $request->postParameter('csrf_token') ?? ($input['csrf_token'] ?? null) ?? ($_POST['csrf_token'] ?? null);
         if (!is_string($csrfToken) || !$this->sessions->validateCsrfToken($csrfToken)) {
             return $this->error(403, 'CSRF_INVALID', 'The request could not be verified.');
         }
 
-        $input = $request->input();
         $token = $input['token'] ?? null;
         $password = $input['password'] ?? null;
         $confirmPassword = $input['confirm_password'] ?? ($input['password_confirmation'] ?? null);

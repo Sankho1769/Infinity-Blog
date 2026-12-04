@@ -98,15 +98,54 @@
             📖 Community Feed & Discussions →
           </a>
           <span id="chatMembershipBadge" style="font-size: 0.76rem; background: <?= !empty($isMember) ? 'rgba(16, 185, 129, 0.12)' : 'rgba(100, 116, 139, 0.12)' ?>; color: <?= !empty($isMember) ? '#10B981' : 'var(--text-muted)' ?>; font-weight: 700; padding: 4px 10px; border-radius: 12px; transition: all 0.2s ease;">
-            <?= !empty($isMember) ? '✓ Joined Member' : 'Guest Viewer' ?>
+            <?= !empty($isAdminViewer) ? '🛡️ Admin Full Access' : (!empty($isMember) ? '✓ Joined Member' : 'Guest Viewer') ?>
           </span>
-          <span style="font-size: 0.76rem; background: rgba(37, 99, 235, 0.08); color: var(--primary-color); font-weight: 700; padding: 4px 10px; border-radius: 12px;">
-            👥 <span id="chatMemberCount"><?= (int) ($memberCount ?? 0) ?></span> members
-          </span>
+          <button type="button" onclick="toggleChatMembersDrawer()" style="font-size: 0.76rem; background: rgba(37, 99, 235, 0.1); color: var(--primary-color); font-weight: 700; padding: 4px 10px; border-radius: 12px; border: 1px solid rgba(37, 99, 235, 0.22); cursor: pointer;" title="Inspect group members and profiles">
+            👥 <span id="chatMemberCount"><?= (int) ($memberCount ?? 0) ?></span> members ▾
+          </button>
           <span style="font-size: 0.76rem; background: rgba(16, 185, 129, 0.12); color: #10B981; font-weight: 700; padding: 4px 10px; border-radius: 12px;">
             ● Live Chat
           </span>
         </div>
+      </div>
+
+      <!-- Expandable Group Members & Profiles Drawer -->
+      <div id="chatMembersDrawer" style="display: none; padding: 14px 20px; border-bottom: 1px solid var(--glass-border); background: rgba(37, 99, 235, 0.04); max-height: 220px; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <strong style="font-size: 0.86rem; color: var(--text-dark);">Group Members &amp; Profiles (<?= count($members ?? []) ?>)</strong>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <?php if (!empty($isAdminViewer)): ?>
+              <a href="/admin/communities-page?inspect=<?= urlencode((string) ($activeRoom['slug'] ?? '')) ?>" style="font-size: 0.76rem; color: #2563eb; text-decoration: none; font-weight: 700;">Groups Admin →</a>
+            <?php endif; ?>
+            <button type="button" onclick="toggleChatMembersDrawer()" style="border: none; background: transparent; cursor: pointer; font-size: 1rem; color: var(--text-muted);">✕</button>
+          </div>
+        </div>
+        <?php if (empty($members)): ?>
+          <p style="font-size: 0.82rem; color: var(--text-muted); margin: 0;">No members have joined this room yet.</p>
+        <?php else: ?>
+          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px;">
+            <?php foreach ($members as $mem): ?>
+              <?php
+                $mName = (string) ($mem['display_name'] ?: $mem['username']);
+                $mUsername = (string) ($mem['username'] ?? $mem['id']);
+              ?>
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 10px; background: var(--glass-bg); border: 1px solid var(--glass-border);">
+                <a href="/author/<?= urlencode($mUsername) ?>" style="display: flex; align-items: center; gap: 8px; text-decoration: none; color: inherit; min-width: 0; flex: 1;">
+                  <div style="width: 28px; height: 28px; border-radius: 50%; background: var(--primary-gradient); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 800; flex-shrink: 0;">
+                    <?= strtoupper(mb_substr($mName, 0, 1)) ?>
+                  </div>
+                  <div style="min-width: 0;">
+                    <div style="font-size: 0.8rem; font-weight: 700; color: var(--text-dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><?= htmlspecialchars($mName, ENT_QUOTES, 'UTF-8') ?></div>
+                    <div style="font-size: 0.7rem; color: var(--text-muted);">@<?= htmlspecialchars($mUsername, ENT_QUOTES, 'UTF-8') ?></div>
+                  </div>
+                </a>
+                <?php if (!empty($isAdminViewer)): ?>
+                  <a href="/admin/users/<?= (int) $mem['id'] ?>/view" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 0.7rem;">Inspect</a>
+                <?php endif; ?>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
       </div>
 
       <!-- Chat Stream with Floating New Messages Indicator -->
@@ -136,6 +175,9 @@
                     <span style="font-size: 0.72rem; color: var(--text-muted);">
                       <?= date('g:i A', strtotime($msg['created_at'])) ?>
                     </span>
+                    <?php if (!empty($isAdminViewer)): ?>
+                      <button type="button" onclick="adminDeleteChatMsg(<?= (int) $msg['id'] ?>, this)" style="border: none; background: transparent; cursor: pointer; font-size: 0.74rem; color: #dc2626; padding: 0 3px;" title="Admin: Delete Message">🗑️</button>
+                    <?php endif; ?>
                   </div>
                   <div class="chat-bubble <?= $isMe ? 'sent' : 'received' ?>" style="max-width: 100%;">
                     <?= !empty($msg['rendered_message']) ? $msg['rendered_message'] : nl2br(htmlspecialchars($msg['message'], ENT_QUOTES, 'UTF-8')) ?>
@@ -532,5 +574,33 @@ async function handleSendChatMessage(e) {
 
 function escapeHtml(str) {
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function toggleChatMembersDrawer() {
+  const d = document.getElementById('chatMembersDrawer');
+  if (!d) return;
+  d.style.display = d.style.display === 'none' ? 'block' : 'none';
+}
+
+async function adminDeleteChatMsg(msgId, btn) {
+  if (!confirm('Delete this chat message?')) return;
+  if (btn) btn.disabled = true;
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+  try {
+    const res = await fetch(`/api/admin/chat/messages/${msgId}/delete`, {
+      method: 'POST',
+      headers: { 'Accept': 'application/json', 'X-CSRF-Token': csrf }
+    });
+    if (res.ok) {
+      const bubbleRow = document.querySelector(`[data-msg-id="${msgId}"]`);
+      if (bubbleRow) bubbleRow.remove();
+    } else {
+      alert('Failed to delete message.');
+      if (btn) btn.disabled = false;
+    }
+  } catch (e) {
+    alert('Network error.');
+    if (btn) btn.disabled = false;
+  }
 }
 </script>

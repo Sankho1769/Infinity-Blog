@@ -248,6 +248,62 @@ try {
             echo $webResult['body'];
             return;
         }
+        if ($request->path === '/admin/communities/create') {
+            $webResult = $webController->adminCreateCommunity($request);
+            http_response_code($webResult['status']);
+            header('Content-Type: ' . $webResult['type']);
+            echo $webResult['body'];
+            return;
+        }
+        if (preg_match('#^/admin/communities/([0-9]+)/toggle$#D', $request->path, $m)) {
+            $webResult = $webController->adminToggleCommunity($request, (int) $m[1]);
+            http_response_code($webResult['status']);
+            header('Content-Type: ' . $webResult['type']);
+            echo $webResult['body'];
+            return;
+        }
+        if (preg_match('#^/admin/communities/([0-9]+)/members/([0-9]+)/remove$#D', $request->path, $m)) {
+            $webResult = $webController->adminRemoveCommunityMember($request, (int) $m[1], (int) $m[2]);
+            http_response_code($webResult['status']);
+            header('Content-Type: ' . $webResult['type']);
+            echo $webResult['body'];
+            return;
+        }
+        if (preg_match('#^/admin/users/([0-9]+)/role$#D', $request->path, $m)) {
+            $webResult = $webController->adminUpdateUserRole($request, (int) $m[1]);
+            http_response_code($webResult['status']);
+            header('Content-Type: ' . $webResult['type']);
+            echo $webResult['body'];
+            return;
+        }
+        if ($request->path === '/admin/notices') {
+            $webResult = $webController->adminCreateNotice($request);
+            http_response_code($webResult['status']);
+            header('Content-Type: ' . $webResult['type']);
+            echo $webResult['body'];
+            return;
+        }
+        if (preg_match('#^/admin/notices/([0-9]+)/toggle$#D', $request->path, $m)) {
+            $webResult = $webController->adminToggleNotice($request, (int) $m[1]);
+            http_response_code($webResult['status']);
+            header('Content-Type: ' . $webResult['type']);
+            echo $webResult['body'];
+            return;
+        }
+        if (preg_match('#^/admin/notices/([0-9]+)/pin$#D', $request->path, $m)) {
+            $webResult = $webController->adminPinNotice($request, (int) $m[1]);
+            http_response_code($webResult['status']);
+            header('Content-Type: ' . $webResult['type']);
+            echo $webResult['body'];
+            return;
+        }
+        if (preg_match('#^/admin/notices/([0-9]+)/delete$#D', $request->path, $m)) {
+            $webResult = $webController->adminDeleteNotice($request, (int) $m[1]);
+            http_response_code($webResult['status']);
+            header('Content-Type: ' . $webResult['type']);
+            echo $webResult['body'];
+            return;
+        }
         if (preg_match('#^/admin/contact-messages/([0-9]+)/status$#D', $request->path, $m)) {
             $webResult = $webController->updateContactMessageStatus($request, (int) $m[1]);
             http_response_code($webResult['status']);
@@ -278,6 +334,13 @@ try {
         }
         if (preg_match('#^/admin/reports/posts/([0-9]+)/restore$#D', $request->path, $m)) {
             $webResult = $webController->adminRestoreReportedPost($request, (int) $m[1]);
+            http_response_code($webResult['status']);
+            header('Content-Type: ' . $webResult['type']);
+            echo $webResult['body'];
+            return;
+        }
+        if (preg_match('#^/admin/reports/community/(review|comment|user)/([0-9]+)/status$#D', $request->path, $m)) {
+            $webResult = $webController->adminUpdateCommunityReportStatus($request, $m[1], (int) $m[2]);
             http_response_code($webResult['status']);
             header('Content-Type: ' . $webResult['type']);
             echo $webResult['body'];
@@ -371,7 +434,7 @@ try {
             $request->path === '/terms' => $webController->terms($request),
             $request->path === '/categories' && !$wantsJson => $webController->publicCategories($request),
             $request->path === '/authors' => $webController->publicAuthors($request),
-            (bool) preg_match('#^/(?:author|authors)/([^/]+)$#D', $request->path, $m) => $webController->authorProfile($request, $m[1]),
+            (bool) preg_match('#^/(?:author|authors|profile)/([^/]+)$#D', $request->path, $m) => $webController->authorProfile($request, $m[1]),
             $request->path === '/explore' => $webController->explore($request),
             $request->path === '/library' => $webController->library($request),
             $request->path === '/ebooks' => $webController->ebooksIndex($request),
@@ -399,8 +462,11 @@ try {
             $request->path === '/posts/new' => $webController->newPost($request),
             (bool) preg_match('#^/posts/([0-9]+)/edit$#D', $request->path, $m) => $webController->editPost($request, (int) $m[1]),
             $request->path === '/posts/manage' => $webController->managePosts($request),
+            $request->path === '/admin' || $request->path === '/admin/dashboard' || $request->path === '/admin/overview' => $webController->adminOverview($request),
             $request->path === '/admin/categories-page' => $webController->adminCategories($request),
+            $request->path === '/admin/communities-page' => $webController->adminCommunities($request),
             $request->path === '/admin/users-page' => $webController->adminUsers($request),
+            (bool) preg_match('#^/admin/users/([0-9]+)/view$#D', $request->path, $m) => $webController->adminUserDetail($request, (int) $m[1]),
             $request->path === '/admin/audit-logs-page' => $webController->adminAuditLogs($request),
             $request->path === '/admin/contact-messages-page' => $webController->adminContactMessages($request),
             $request->path === '/admin/reported-posts-page' => $webController->adminReportedPosts($request),
@@ -442,7 +508,7 @@ try {
         $controller = new \InfinityBlog\Http\ModerationController($postReports, $guard, $sessions);
     } elseif (str_starts_with($request->path, '/api/posts/') && str_ends_with($request->path, '/comments')) {
         $controller = new CommunityController($community, $guard, $sessions, $postsRepo);
-    } elseif (str_starts_with($request->path, '/api/comments') || str_starts_with($request->path, '/api/chat') || (str_starts_with($request->path, '/api/users/') && (str_ends_with($request->path, '/block') || str_ends_with($request->path, '/unblock') || str_ends_with($request->path, '/report')))) {
+    } elseif (str_starts_with($request->path, '/api/comments') || str_starts_with($request->path, '/api/chat') || str_starts_with($request->path, '/api/admin/chat') || (str_starts_with($request->path, '/api/users/') && (str_ends_with($request->path, '/block') || str_ends_with($request->path, '/unblock') || str_ends_with($request->path, '/report')))) {
         $controller = new CommunityController($community, $guard, $sessions, $postsRepo);
     } elseif ($request->path === '/categories' || str_starts_with($request->path, '/admin/categories')) {
         $controller = new CategoryController(new CategoryRepository($pdo), $guard, $sessions, $mediaService);
@@ -573,12 +639,12 @@ try {
                 'website' => $request->postParameter('website') ?? '',
             ];
             $errMsg = urlencode($result['body']['error']['message'] ?? 'Registration failed.');
-            header('Location: /register?error=' . $errMsg);
+            header('Location: ' . $basePath . '/register?error=' . $errMsg);
             return;
         }
         if ($result['status'] !== 201 && ($request->path === '/register/verify' || $request->path === '/auth/register/verify')) {
             $errMsg = urlencode($result['body']['error']['message'] ?? 'Verification failed.');
-            header('Location: /register?step=verify&error=' . $errMsg);
+            header('Location: ' . $basePath . '/register?step=verify&error=' . $errMsg);
             return;
         }
     }

@@ -346,8 +346,102 @@
 
           <div class="studio-toolbar-divider"></div>
 
-          <!-- Group 6: AI Assistant & Settings -->
-          <div class="studio-toolbar-group studio-toolbar-actions" role="group" aria-label="Assistant and settings">
+          <!-- Group 6: Structure, AI Assistant & Settings -->
+          <div class="studio-toolbar-group studio-toolbar-actions" role="group" aria-label="Structure, Assistant and settings" style="position: relative;">
+            <button type="button" class="studio-tool-btn studio-structure-pill-btn" id="open-structure-menu-btn" title="Article Skeletons & Structure Templates" aria-haspopup="true" aria-expanded="false">
+              <span>📐 Structure</span>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="margin-left: 3px;"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+
+            <!-- Structure Dropdown Menu -->
+            <div id="studio-structure-menu" class="studio-structure-menu" role="menu">
+              <div class="studio-structure-menu-header">Article Blueprints / Skeletons</div>
+              <button type="button" class="studio-structure-menu-item" data-action="apply-skeleton" data-template="standard" role="menuitem">
+                <span class="menu-item-icon">📘</span>
+                <div class="menu-item-info">
+                  <span class="menu-item-name">Standard Editorial Outline</span>
+                  <span class="menu-item-desc">Hook, Background, Core Insight, Takeaways</span>
+                </div>
+              </button>
+              <button type="button" class="studio-structure-menu-item" data-action="apply-skeleton" data-template="guide" role="menuitem">
+                <span class="menu-item-icon">🛠️</span>
+                <div class="menu-item-info">
+                  <span class="menu-item-name">Step-by-Step Guide</span>
+                  <span class="menu-item-desc">Overview, Setup, Core Steps, Troubleshooting</span>
+                </div>
+              </button>
+              <button type="button" class="studio-structure-menu-item" data-action="apply-skeleton" data-template="opinion" role="menuitem">
+                <span class="menu-item-icon">💡</span>
+                <div class="menu-item-info">
+                  <span class="menu-item-name">Opinion & Thought Leadership</span>
+                  <span class="menu-item-desc">Provocation, Conventional Myths, Actionable Call</span>
+                </div>
+              </button>
+              <button type="button" class="studio-structure-menu-item" data-action="apply-skeleton" data-template="case_study" role="menuitem">
+                <span class="menu-item-icon">🔬</span>
+                <div class="menu-item-info">
+                  <span class="menu-item-name">Deep Dive & Case Study</span>
+                  <span class="menu-item-desc">Context, Architecture, Implementation, Metrics</span>
+                </div>
+              </button>
+              <button type="button" class="studio-structure-menu-item" data-action="apply-skeleton" data-template="quick" role="menuitem">
+                <span class="menu-item-icon">⚡</span>
+                <div class="menu-item-info">
+                  <span class="menu-item-name">3-Part Quick Outline</span>
+                  <span class="menu-item-desc">Introduction, Discussion Points, Conclusion</span>
+                </div>
+              </button>
+
+              <div class="studio-structure-menu-divider"></div>
+
+              <div class="studio-structure-menu-header">Insert Structural Block</div>
+              <button type="button" class="studio-structure-menu-item" data-action="insert-block" data-block="callout" role="menuitem">
+                <span class="menu-item-icon">💡</span>
+                <div class="menu-item-info">
+                  <span class="menu-item-name">Key Takeaway Box</span>
+                  <span class="menu-item-desc">Highlighted callout for main takeaways</span>
+                </div>
+              </button>
+              <button type="button" class="studio-structure-menu-item" data-action="insert-block" data-block="pro_con" role="menuitem">
+                <span class="menu-item-icon">📊</span>
+                <div class="menu-item-info">
+                  <span class="menu-item-name">Comparison Table</span>
+                  <span class="menu-item-desc">Side-by-side comparison matrix</span>
+                </div>
+              </button>
+              <button type="button" class="studio-structure-menu-item" data-action="insert-block" data-block="quote" role="menuitem">
+                <span class="menu-item-icon">💬</span>
+                <div class="menu-item-info">
+                  <span class="menu-item-name">Pull Quote with Attribution</span>
+                  <span class="menu-item-desc">Editorial quote block with author cite</span>
+                </div>
+              </button>
+              <button type="button" class="studio-structure-menu-item" data-action="insert-block" data-block="faq" role="menuitem">
+                <span class="menu-item-icon">❓</span>
+                <div class="menu-item-info">
+                  <span class="menu-item-name">FAQ Section</span>
+                  <span class="menu-item-desc">Pre-formatted Q&A items</span>
+                </div>
+              </button>
+              <button type="button" class="studio-structure-menu-item" data-action="insert-block" data-block="checklist" role="menuitem">
+                <span class="menu-item-icon">🎯</span>
+                <div class="menu-item-info">
+                  <span class="menu-item-name">Action Checklist</span>
+                  <span class="menu-item-desc">Interactive Markdown task items</span>
+                </div>
+              </button>
+
+              <div class="studio-structure-menu-divider"></div>
+
+              <button type="button" class="studio-structure-menu-item" id="menu-browse-deck-btn" role="menuitem" style="color: var(--studio-accent, #6366f1);">
+                <span class="menu-item-icon">📑</span>
+                <div class="menu-item-info">
+                  <span class="menu-item-name">Browse Visual Skeletons Deck</span>
+                  <span class="menu-item-desc">Open the full visual blueprint selector</span>
+                </div>
+              </button>
+            </div>
+
             <button type="button" class="studio-tool-btn studio-ai-pill-btn" id="open-ai-panel-btn" title="Open AI Writing Assistant">
               <span>✨ AI</span>
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="margin-left: 3px;"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -452,6 +546,144 @@
               </div>
             </div>
             <button type="button" class="btn btn-danger-subtle btn-sm btn-pill" id="remove-video-banner-btn">Remove</button>
+          </div>
+
+          <!-- 1. LIVE SECTION SKELETON RAIL (Active when sections exist) -->
+          <div id="studio-skeleton-rail" class="studio-skeleton-rail" style="display: none;" aria-label="Article Sections Breadcrumb Navigation">
+            <div class="studio-skeleton-rail-left">
+              <span class="studio-skeleton-rail-label" title="Current Article Structure">
+                <span class="studio-skeleton-rail-icon">📐</span>
+                <span id="skeleton-rail-count">0 Sections</span>
+              </span>
+              <div id="studio-skeleton-rail-pills" class="studio-skeleton-rail-pills">
+                <!-- Dynamically populated section pills -->
+              </div>
+            </div>
+            <div class="studio-skeleton-rail-right">
+              <button type="button" class="studio-skeleton-rail-btn" id="skeleton-rail-add-btn" title="Add next section heading">
+                <span>+</span> Add Section
+              </button>
+              <button type="button" class="studio-skeleton-rail-btn" id="skeleton-rail-clean-btn" title="Strip guidance text and keep clean headings only" style="display: none;">
+                <span>🧹</span> Clean Headings
+              </button>
+              <button type="button" class="studio-skeleton-rail-btn" id="skeleton-rail-switch-btn" title="Choose or switch structure skeleton">
+                <span>📑</span> Skeletons
+              </button>
+            </div>
+          </div>
+
+          <!-- 2. ARTICLE SKELETON STARTER DECK (Visual Structure Selector) -->
+          <div id="studio-skeleton-deck" class="studio-skeleton-deck" style="display: none;" aria-label="Article Skeletons and Outline Starter">
+            <div class="studio-skeleton-header">
+              <div class="studio-skeleton-header-left">
+                <span class="studio-skeleton-badge">📐 Article Skeleton &amp; Blueprint</span>
+                <h4 class="studio-skeleton-title">Where to write: Choose an Article Structure</h4>
+                <p class="studio-skeleton-desc">Select a proven skeleton to guide where to write each part of your article — hook the reader, present your core insights, and end with lasting takeaways.</p>
+              </div>
+              <div class="studio-skeleton-header-actions">
+                <button type="button" class="studio-skeleton-dismiss-btn" id="dismiss-skeleton-deck-btn" title="Hide guide and write on a blank canvas">
+                  Blank Canvas ✕
+                </button>
+              </div>
+            </div>
+
+            <div class="studio-skeleton-cards-grid">
+              <!-- Skeleton 1: Standard Editorial -->
+              <div class="studio-skeleton-card" data-template="standard" tabindex="0" role="button" aria-label="Use Standard Editorial Skeleton">
+                <div class="studio-skeleton-card-top">
+                  <span class="studio-skeleton-icon" style="background: rgba(99, 102, 241, 0.15); color: #6366f1;">📘</span>
+                  <span class="studio-skeleton-card-pill">4 Sections</span>
+                </div>
+                <h5 class="studio-skeleton-card-title">Standard Editorial</h5>
+                <p class="studio-skeleton-card-desc">Ideal for general articles, stories, and thought essays. Takes readers on an engaging narrative journey.</p>
+                <div class="studio-skeleton-steps-preview">
+                  <span>1. The Hook &amp; Problem</span>
+                  <span>2. Background Context</span>
+                  <span>3. The Core Insight</span>
+                  <span>4. Key Takeaways</span>
+                </div>
+                <button type="button" class="studio-skeleton-apply-btn" data-template="standard">
+                  <span>⚡ Use This Skeleton</span>
+                </button>
+              </div>
+
+              <!-- Skeleton 2: Step-by-Step Guide -->
+              <div class="studio-skeleton-card" data-template="guide" tabindex="0" role="button" aria-label="Use Step-by-Step Guide Skeleton">
+                <div class="studio-skeleton-card-top">
+                  <span class="studio-skeleton-icon" style="background: rgba(16, 185, 129, 0.15); color: #10b981;">🛠️</span>
+                  <span class="studio-skeleton-card-pill">5 Sections</span>
+                </div>
+                <h5 class="studio-skeleton-card-title">Step-by-Step Guide</h5>
+                <p class="studio-skeleton-card-desc">Best for technical tutorials, how-to articles, recipes, and structured walkthroughs with troubleshooting.</p>
+                <div class="studio-skeleton-steps-preview">
+                  <span>1. Overview &amp; Goals</span>
+                  <span>2. Prerequisites</span>
+                  <span>3. Step 1: Setup</span>
+                  <span>4. Step 2: Implementation</span>
+                  <span>5. Pro Tips &amp; Summary</span>
+                </div>
+                <button type="button" class="studio-skeleton-apply-btn" data-template="guide">
+                  <span>⚡ Use This Skeleton</span>
+                </button>
+              </div>
+
+              <!-- Skeleton 3: Opinion & Thought Leadership -->
+              <div class="studio-skeleton-card" data-template="opinion" tabindex="0" role="button" aria-label="Use Opinion and Thought Leadership Skeleton">
+                <div class="studio-skeleton-card-top">
+                  <span class="studio-skeleton-icon" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b;">💡</span>
+                  <span class="studio-skeleton-card-pill">4 Sections</span>
+                </div>
+                <h5 class="studio-skeleton-card-title">Opinion &amp; Essay</h5>
+                <p class="studio-skeleton-card-desc">Challenge conventional wisdom. Lead with a strong provocation, reveal counter-intuitive truths, and call readers to action.</p>
+                <div class="studio-skeleton-steps-preview">
+                  <span>1. The Provocation</span>
+                  <span>2. The Common Myth</span>
+                  <span>3. The Real Truth</span>
+                  <span>4. The Call to Action</span>
+                </div>
+                <button type="button" class="studio-skeleton-apply-btn" data-template="opinion">
+                  <span>⚡ Use This Skeleton</span>
+                </button>
+              </div>
+
+              <!-- Skeleton 4: Deep Dive & Case Study -->
+              <div class="studio-skeleton-card" data-template="case_study" tabindex="0" role="button" aria-label="Use Deep Dive and Case Study Skeleton">
+                <div class="studio-skeleton-card-top">
+                  <span class="studio-skeleton-icon" style="background: rgba(139, 92, 246, 0.15); color: #8b5cf6;">🔬</span>
+                  <span class="studio-skeleton-card-pill">5 Sections</span>
+                </div>
+                <h5 class="studio-skeleton-card-title">Deep Dive &amp; Case Study</h5>
+                <p class="studio-skeleton-card-desc">In-depth technical breakdown covering constraints, architecture decisions, code, metrics, and retrospective lessons.</p>
+                <div class="studio-skeleton-steps-preview">
+                  <span>1. Context &amp; Scale</span>
+                  <span>2. Architectural Decisions</span>
+                  <span>3. Deep Dive Implementation</span>
+                  <span>4. Metrics &amp; Impact</span>
+                  <span>5. Retrospective Lessons</span>
+                </div>
+                <button type="button" class="studio-skeleton-apply-btn" data-template="case_study">
+                  <span>⚡ Use This Skeleton</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Skeleton Placeholder Guidance Banner -->
+          <div id="studio-placeholder-banner" class="studio-placeholder-banner" style="display: none;">
+            <div class="placeholder-banner-left">
+              <span class="placeholder-banner-icon">✨</span>
+              <span class="placeholder-banner-text">
+                <strong>Placeholder Mode:</strong> Guidance prompts auto-replace when you type. Press <kbd>Tab</kbd> to jump between sections.
+              </span>
+            </div>
+            <div class="placeholder-banner-right">
+              <button type="button" id="placeholder-next-btn" class="studio-tool-btn placeholder-btn" title="Jump to next placeholder (Tab)">
+                Next [Tab] ⇥
+              </button>
+              <button type="button" id="placeholder-clear-all-btn" class="studio-tool-btn placeholder-btn placeholder-clear-btn" title="Remove all guidance prompts and keep clean headings only">
+                🧹 Clear Guidance Prompts
+              </button>
+            </div>
           </div>
 
           <!-- Article Text Canvas (Clean Markdown / Rich Body) -->
@@ -607,6 +839,33 @@
           <button type="button" id="btn-add-section-action" class="studio-top-btn" style="width: 100%; justify-content: center; font-size: 0.8rem; padding: 6px 12px; margin-top: 6px;">
             + Add section
           </button>
+        </div>
+
+        <!-- Skeletons & Outlines Quick Card -->
+        <div class="studio-side-card" style="margin-top: 10px;">
+          <div class="studio-side-card-header">
+            <span>Writing Skeletons</span>
+          </div>
+          <div style="font-size: 0.75rem; color: var(--studio-muted); margin-bottom: 8px;">
+            Pre-built outlines to structure where to write:
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px;">
+            <button type="button" class="studio-top-btn sidebar-apply-skeleton-btn" data-template="standard" style="justify-content: flex-start; font-size: 0.76rem; padding: 6px 10px; width: 100%;">
+              <span>📘</span> Standard Editorial (4 Sections)
+            </button>
+            <button type="button" class="studio-top-btn sidebar-apply-skeleton-btn" data-template="guide" style="justify-content: flex-start; font-size: 0.76rem; padding: 6px 10px; width: 100%;">
+              <span>🛠️</span> Step-by-Step Guide (5 Sections)
+            </button>
+            <button type="button" class="studio-top-btn sidebar-apply-skeleton-btn" data-template="opinion" style="justify-content: flex-start; font-size: 0.76rem; padding: 6px 10px; width: 100%;">
+              <span>💡</span> Opinion &amp; Essay (4 Sections)
+            </button>
+            <button type="button" class="studio-top-btn sidebar-apply-skeleton-btn" data-template="case_study" style="justify-content: flex-start; font-size: 0.76rem; padding: 6px 10px; width: 100%;">
+              <span>🔬</span> Deep Dive &amp; Case Study (5 Sections)
+            </button>
+            <button type="button" class="studio-top-btn sidebar-apply-skeleton-btn" data-template="quick" style="justify-content: flex-start; font-size: 0.76rem; padding: 6px 10px; width: 100%;">
+              <span>⚡</span> 3-Part Quick Outline (3 Sections)
+            </button>
+          </div>
         </div>
       </div>
 
@@ -917,6 +1176,41 @@
     <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 10px;">
       <button type="button" id="modal-cancel-goal-btn" class="btn btn-secondary btn-pill">Cancel</button>
       <button type="button" id="modal-save-goal-btn" class="btn btn-primary btn-pill" style="min-width: 120px;">Save Goal</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: SKELETON INSERTION CHOICE (Replace vs Append) -->
+<div id="skeleton-confirm-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="skeleton-modal-title" style="display: none;">
+  <div class="modal-card">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+      <h3 id="skeleton-modal-title" class="modal-title" style="margin: 0; font-size: 1.2rem; font-weight: 800; color: var(--text-heading);">Apply Article Skeleton</h3>
+      <button type="button" id="skeleton-modal-close-btn" class="studio-icon-btn" aria-label="Close dialog" style="font-size: 1.1rem; width: 28px; height: 28px;">✕</button>
+    </div>
+    <p class="modal-desc" style="font-size: 0.86rem; color: var(--text-muted); margin-bottom: 14px; line-height: 1.45;">
+      You already have content in your draft. How would you like to apply the <strong id="skeleton-modal-template-name" style="color: var(--primary-color);">Selected</strong> skeleton?
+    </p>
+
+    <div class="skeleton-choice-options">
+      <button type="button" class="skeleton-choice-btn" id="skeleton-choice-append">
+        <span class="skeleton-choice-icon">➕</span>
+        <div>
+          <div class="skeleton-choice-title">Append Below Existing Content</div>
+          <div class="skeleton-choice-desc">Keep your existing writing safe and add the new skeleton sections at the bottom of your draft.</div>
+        </div>
+      </button>
+
+      <button type="button" class="skeleton-choice-btn" id="skeleton-choice-replace">
+        <span class="skeleton-choice-icon">🔄</span>
+        <div>
+          <div class="skeleton-choice-title">Replace Entire Draft</div>
+          <div class="skeleton-choice-desc">Start fresh with this skeleton. A recovery backup of your current draft will be saved automatically.</div>
+        </div>
+      </button>
+    </div>
+
+    <div class="modal-actions" style="display: flex; justify-content: flex-end;">
+      <button type="button" id="skeleton-choice-cancel" class="btn btn-secondary btn-pill">Cancel</button>
     </div>
   </div>
 </div>

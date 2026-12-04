@@ -3,12 +3,7 @@ declare(strict_types=1);
 
 namespace InfinityBlog\Posts;
 
-/**
- * High-performance, secure Markdown & Media Content Renderer for Infinity Blog.
- * Converts article Markdown into semantic, glassmorphism-friendly HTML.
- * Supports inline YouTube/Vimeo embeds and uploaded private/local MP4/WebM videos.
- * Strictly prevents XSS by escaping raw HTML before parsing.
- */
+
 final class ArticleContentRenderer
 {
     /** @var array<string, string> Optional map of raw video storage paths to resolved signed URLs */
